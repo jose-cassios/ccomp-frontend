@@ -9,8 +9,9 @@ export interface ActivityCapacity { current_enrollments: number; max_capacity: n
   template: `
     @if (capacity(); as value) {
       <p [class.full]="value.max_capacity !== null && value.current_enrollments >= value.max_capacity" aria-live="polite">
-        <strong>{{ value.current_enrollments }} / {{ value.max_capacity === null ? 'sem limite' : value.max_capacity }}</strong>
-        <span> vagas preenchidas / vagas totais</span>
+        @if (value.max_capacity !== null) {
+          <strong>{{ value.current_enrollments }} / {{ value.max_capacity }}</strong> vagas preenchidas
+        } @else { <strong>{{ value.current_enrollments }}</strong> inscrições · sem limite de vagas }
       </p>
     } @else if (loading()) { <small role="status">Consultando vagas…</small> }
     @else { <button type="button" (click)="load()">Consultar vagas</button> }
@@ -18,8 +19,9 @@ export interface ActivityCapacity { current_enrollments: number; max_capacity: n
   styles: `:host{display:block;margin:.6rem 0}p{margin:0;font-size:.8rem;color:var(--text-secondary);overflow-wrap:anywhere}strong{color:var(--brand-700)}.full strong{color:var(--danger-text)}small,button{font:inherit;font-size:.8rem}button{background:none;border:0;padding:0;color:var(--brand-700);cursor:pointer;text-decoration:underline}`,
 })
 export class ActivityCapacityComponent implements OnChanges {
-  @Input({ required: true }) activityId!: number;
-  @Input() revision = 0;
+  @Input() activityId?: number;
+  @Input() eventId?: number;
+  @Input() revision: number | boolean = 0;
   @Output() updated = new EventEmitter<ActivityCapacity>();
   private readonly api = inject(EventsService);
   private request?: Subscription;
@@ -29,7 +31,8 @@ export class ActivityCapacityComponent implements OnChanges {
   ngOnChanges(): void { this.capacity.set(null); this.load(); }
   load(): void {
     this.request?.unsubscribe(); this.loading.set(true);
-    this.request = this.api.getActivityCapacity(this.activityId).pipe(finalize(() => this.loading.set(false))).subscribe({
+    const request = this.eventId ? this.api.getEventCapacity(this.eventId) : this.api.getActivityCapacity(this.activityId!);
+    this.request = request.pipe(finalize(() => this.loading.set(false))).subscribe({
       next: value => { this.capacity.set(value); this.updated.emit(value); },
       error: () => this.capacity.set(null),
     });

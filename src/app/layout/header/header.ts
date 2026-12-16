@@ -1,4 +1,5 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
+import { EventNotificationsService } from '../../features/events-page/services/event-notifications.service';
 import { NavigationEnd, Router, RouterModule } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ADMIN_PANEL_ROLES } from '../../features/auth/config/auth.config';
@@ -20,6 +21,16 @@ export class Header {
   }
 
   readonly menuOpen = signal(false);
+  readonly notices = inject(EventNotificationsService);
+  private readonly refreshNotices = effect(onCleanup => {
+    const user = this.currentUser();
+    this.notices.unread.set(0);
+    if (!user || !this.isAuthenticated() || typeof window === 'undefined') return;
+    const request = this.notices.count().subscribe({
+      next: count => this.notices.unread.set(count), error: () => this.notices.unread.set(0),
+    });
+    onCleanup(() => request.unsubscribe());
+  });
 
   closeMenu(toggle: HTMLButtonElement): void {
     if (!this.menuOpen()) return;
@@ -38,10 +49,6 @@ export class Header {
     return name ? name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() : 'US';
   });
 
-  onLogin() {
-    // No MVP, redireciona para a página de login com opções Google/Github
-    this.router.navigate(['/login']); //[cite: 75, 99]
-  }
 
   logout(): void {
     if (this.isLoggingOut()) return;

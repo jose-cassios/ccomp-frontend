@@ -12,6 +12,7 @@ export interface AdminUser {
 export type AdminUserStatus = 'ACTIVE' | 'DEACTIVATED' | 'BLOCKED';
 
 export interface AdminUserSearchFilter {
+  search_term?: string;
   status_account?: AdminUserStatus;
   role?: ApiUserRole;
 }

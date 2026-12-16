@@ -26,12 +26,13 @@ describe('Manual participant certificate', () => {
     fixture.componentRef.setInput('eventId', 9); fixture.componentRef.setInput('allowed', true);
     fixture.componentRef.setInput('enrollment', { id: activity ? 100 : 42, status: 'CHECKED_IN', user: { id: 'user', name: 'Ana' } });
     fixture.componentRef.setInput('endDate', '2026-11-15T12:00:00'); fixture.componentRef.setInput('timeZone', 'America/Sao_Paulo');
+    fixture.componentRef.setInput('eventFinished', true);
     if (activity) fixture.componentRef.setInput('activityId', 7);
     fixture.detectChanges(); return fixture;
   }
   it('requires management access, attendance, completion and a non-canceled event', () => {
     const fixture = create(); expect(fixture.componentInstance.available()).toBe(true);
-    for (const [field, value, reset] of [['allowed', false, true], ['endDate', '2026-11-16T12:00:00', '2026-11-15T12:00:00'], ['canceled', true, false]] as const) {
+    for (const [field, value, reset] of [['eventFinished', false, true], ['allowed', false, true], ['endDate', '2026-11-16T12:00:00', '2026-11-15T12:00:00'], ['canceled', true, false]] as const) {
       fixture.componentRef.setInput(field, value); fixture.detectChanges();
       fixture.componentInstance.download(); expect(fixture.nativeElement.querySelector('button')).toBeNull();
       fixture.componentRef.setInput(field, reset);

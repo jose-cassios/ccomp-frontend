@@ -1,20 +1,17 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, Input, OnChanges, computed, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { finalize, Observable } from 'rxjs';
 import { AuthService } from '../../../auth/services/auth.service';
 import { apiErrorMessage } from '../../../../core/api/api-error';
-import { ApiMessage, apiMessage } from '../../models/event.model';
-import { EventGuest, EventGuestsService, GuestInvitation } from '../../services/event-guests.service';
+import { ApiMessage } from '../../models/event.model';
+import { EventGuest, EventGuestsService } from '../../services/event-guests.service';
 import { EventCoverDirective } from '../event-cover.directive';
 import { CertificatesService } from '../../services/certificates.service';
 import { autoDismissFeedback } from '../../../../core/ui/feedback-auto-dismiss';
 
 @Component({
   selector: 'app-event-guests', standalone: true,
-  imports: [ReactiveFormsModule, DatePipe, RouterLink, EventCoverDirective],
+  imports: [EventCoverDirective],
   templateUrl: './event-guests.component.html',
   styleUrl: './event-guests.component.css',
 })
@@ -26,8 +23,6 @@ export class EventGuestsComponent implements OnChanges {
   @Input() eventFinished = false;
   private readonly service = inject(EventGuestsService);
   readonly auth = inject(AuthService);
-  private readonly fb = inject(FormBuilder);
-  readonly form = this.fb.nonNullable.group({ email: ['', [Validators.required, Validators.email]] });
   readonly accessDenied = signal(false);
   readonly guests = signal<EventGuest[]>([]);
   readonly guestSearch = signal('');
@@ -35,25 +30,17 @@ export class EventGuestsComponent implements OnChanges {
     const query = this.guestSearch().trim().toLocaleLowerCase('pt-BR');
     return this.guests().filter(guest => !query || `${guest.name ?? ''} ${guest.email ?? ''}`.toLocaleLowerCase('pt-BR').includes(query));
   });
-  readonly invitations = signal<GuestInvitation[]>([]);
   readonly guestCursor = signal<string | null>(null);
-  readonly invitationCursor = signal<string | null>(null);
   readonly loading = signal(false);
-  readonly invitationsLoading = signal(false);
   readonly busy = signal(false);
   readonly error = signal('');
   readonly message = signal('');
-  readonly filter = this.fb.nonNullable.control('', Validators.email);
   readonly certificateBusyId = signal<number | null>(null);
   readonly certificateApi = inject(CertificatesService);
   private readonly feedback = autoDismissFeedback(this.error, this.message, () => { this.error.set(''); this.message.set(''); });
-  readonly statusLabels: Record<string, string> = {
-    PENDING: 'Pendente', ACCEPTED: 'Aceito', DECLINED: 'Recusado', CANCELLED: 'Cancelado',
-  };
   ngOnChanges() {
     this.accessDenied.set(false);
     if (this.canView || this.manage) this.loadGuests(); else this.guests.set([]);
-    if (this.manage && !this.activityId && this.canViewEmail()) this.loadInvitations();
   }
   canViewEmail(): boolean { return this.auth.hasAnyRole(['ADM', 'MODERATOR']); }
   searchGuests(term: string) {
@@ -94,27 +81,6 @@ export class EventGuestsComponent implements OnChanges {
           } else this.error.set(apiErrorMessage(e, 'Falha ao consultar convidados. Tente novamente.'));
         },
       });
-  }
-  loadInvitations(more = false) {
-    if (this.invitationsLoading() || this.filter.invalid || (more && !this.invitationCursor())) return;
-    this.invitationsLoading.set(true);
-    this.error.set('');
-    this.service.invitations(this.eventId, this.filter.value, more ? this.invitationCursor()! : undefined)
-      .pipe(finalize(() => this.invitationsLoading.set(false))).subscribe({
-        next: (page) => { this.invitations.update((rows) => more ? [...rows, ...page.content] : page.content); this.invitationCursor.set(page.next_cursor); },
-        error: (e: unknown) => this.error.set(apiErrorMessage(e, 'Não foi possível consultar convites.')),
-      });
-  }
-  invite() {
-    this.form.markAllAsTouched();
-    if (this.form.invalid || this.busy()) return;
-    this.mutate(this.service.invite(this.eventId, this.form.controls.email.value),
-      (response) => apiMessage(response, 'Convite enviado.'), () => {
-        this.form.reset(); this.filter.setValue(''); this.loadInvitations();
-      });
-  }
-  cancel(invitation: GuestInvitation) {
-    this.mutate(this.service.cancel(invitation.id), 'Convite cancelado.', () => this.loadInvitations());
   }
   update(guest: EventGuest, field: 'status' | 'visibility') {
     const payload = field === 'status'

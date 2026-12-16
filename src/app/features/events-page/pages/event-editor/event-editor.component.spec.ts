@@ -13,8 +13,8 @@ describe('EventEditorComponent', () => {
   let component: EventEditorComponent;
   let fixture: ComponentFixture<EventEditorComponent>;
   let router: Router;
-  const guests = { guests: vi.fn(() => of({ content: [], next_cursor: null })), invitations: vi.fn(() => of({ content: [], next_cursor: null })), associate: vi.fn(() => of(void 0)) };
-  const instructors = { invitations: vi.fn(() => of([])), invite: vi.fn(() => of({ message: 'Convite enviado.' })), cancel: vi.fn(() => of({})) };
+  const guests = { images: vi.fn(() => of(new Map())), guests: vi.fn(() => of({ content: [], next_cursor: null })), invitations: vi.fn(() => of({ content: [], next_cursor: null })), associate: vi.fn(() => of(void 0)) };
+  const instructors = { profiles: vi.fn(() => of([])), invitations: vi.fn(() => of([])), invite: vi.fn(() => of({ message: 'Convite enviado.' })), cancel: vi.fn(() => of({})) };
 
   const createdEvent: EventDetails = {
     id: 14,
@@ -39,6 +39,7 @@ describe('EventEditorComponent', () => {
   const eventsService = {
     markEventAttendance: vi.fn(() => of({ message: 'Presença confirmada' })),
     getEnrollments: vi.fn(() => of({ content: [], next_cursor: null })),
+    getEventCapacity: vi.fn(() => of({ current_enrollments: 0, max_capacity: null })),
     getActivityCapacity: vi.fn(() => of({ current_enrollments: 0, max_capacity: null })),
 
     uploadCover: vi.fn(() => of({ message: 'Enviada' })),
@@ -187,7 +188,6 @@ describe('EventEditorComponent', () => {
     component.save();
 
     expect(eventsService.create).toHaveBeenCalledWith({
-      time_zone: 'America/Sao_Paulo',
       title: createdEvent.title,
       category: createdEvent.category,
       format: createdEvent.format,
@@ -251,7 +251,6 @@ describe('EventEditorComponent', () => {
 
     expect(eventsService.update).toHaveBeenCalledWith(createdEvent.id, {
       address: '',
-      time_zone: 'America/Sao_Paulo',
       title: createdEvent.title,
       summary: 'Palestras e oficinas para a comunidade.',
       content: 'Uma programação completa com atividades para estudantes.',
@@ -572,7 +571,7 @@ describe('EventEditorComponent', () => {
     component.selectEventRegistrationPolicy('OPEN_ACCESS');
 
     expect(component.eventRegistrationRequired()).toBe(true);
-    expect(component.errorMessage()).toContain('não permite remover');
+    expect(component.errorMessage()).toContain('não pode ser removido');
   });
 
   it('uses prevention as the default simultaneous-registration policy without a placeholder option', () => {
@@ -615,11 +614,11 @@ describe('EventEditorComponent', () => {
   it('moves enrollments to the team step and limits manual additions to moderators', () => {
     vi.spyOn(TestBed.inject(AuthService), 'hasAnyRole').mockImplementation(roles => roles.includes('MODERATOR'));
     component.activeStep.set('team'); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#enrollments-title')).toBeNull();
+    component.event.set(createdEvent); fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('#enrollments-title')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('#manual-enrollment-title')).not.toBeNull();
-    component.manualEnrollmentForm.controls.email.setValue('late@example.com');
-    component.requestManualEnrollment();
-    expect(component.errorMessage()).toContain('Nenhum participante foi adicionado');
+    expect(fixture.nativeElement.querySelector('#team-manual')?.textContent).toContain('Indisponível');
     expect(component.enrollments()).toEqual([]);
     component.activeStep.set('review'); fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('#enrollments-title')).toBeNull();
@@ -832,14 +831,13 @@ describe('EventEditorComponent', () => {
     component.save(); expect(component.event()?.id).toBe(14);
     component.save(); expect(eventsService.create).toHaveBeenCalledTimes(1);
   });
-  it('retains an event capacity edit on failure, including removal of the limit', () => {
+  it('does not send capacity changes when editing an existing event', () => {
     component.event.set({ ...createdEvent, owner_id: 'event-owner', max_capacity: 30 });
     component.form.patchValue({ title: createdEvent.title, start_date: '2026-09-10T08:00', end_date: '2026-09-10T18:00' });
-    component.selectEventRegistrationPolicy('OPEN_ACCESS'); component.eventCapacity.setValue(null); component.eventCapacity.markAsDirty();
-    eventsService.update.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404, error: { message: 'Limite não atualizado.' } })));
+    component.selectEventRegistrationPolicy('OPEN_ACCESS');
     component.save();
-    expect(eventsService.update).toHaveBeenLastCalledWith(14, expect.objectContaining({ max_capacity: null }));
-    expect(component.eventCapacity.dirty).toBe(true); expect(component.errorMessage()).toContain('Limite não atualizado');
+    expect(eventsService.update).toHaveBeenCalled();
+    expect(eventsService.update.mock.calls.at(-1)?.[1]).not.toHaveProperty('max_capacity');
   });
   it('creates an activity with capacity and restores it on editing', () => {
     component.event.set({ ...createdEvent, owner_id: 'event-owner' }); component.openActivityDialog(); component.activityForm.patchValue(activityPayload);

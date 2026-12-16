@@ -100,11 +100,7 @@
   font-size: 0.9rem;
 }
 
-.footer .footer-group address mat-icon {
-  font-size: 18px;
-  width: 18px;
-  height: 18px;
-}
+.footer .footer-group address a { color: inherit; overflow-wrap: anywhere; }
 
 /* INSTITUCIONAL */
 .footer .footer-institutional {

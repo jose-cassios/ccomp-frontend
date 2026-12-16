@@ -10,7 +10,7 @@
 .month-navigation h3 { min-width: 160px; margin: 0; color: var(--text-primary); font-size: 1rem; text-align: center; text-transform: capitalize; }
 button { font: inherit; cursor: pointer; }
 .month-navigation button, .today-button, .calendar-feedback button { min-width: 36px; min-height: 36px; border: 1px solid var(--border-primary); border-radius: 7px; color: var(--brand-700); background: var(--surface-card); }
-.month-navigation button { font-size: 1.5rem; }
+.month-navigation button { font-size: .74rem; font-weight: 600; padding: 0 .35rem; }
 .today-button, .calendar-feedback button { padding: 0 12px; font-size: .8rem; font-weight: 700; }
 button:hover { background: var(--brand-50); }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--brand-500); outline-offset: -2px; }
@@ -40,7 +40,6 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--brand-500); out
 .detail-time { flex: 0 0 180px; color: var(--brand-700); font-size: .75rem; font-weight: 700; }
 .detail-copy { display: grid; gap: 3px; min-width: 0; color: var(--text-primary); font-size: .85rem; overflow-wrap: anywhere; }
 .detail-copy small { color: var(--text-secondary); font-size: .7rem; }
-.detail-arrow { margin-left: auto; color: var(--brand-700); }
 .empty-day, .calendar-feedback { margin: 0; padding: 12px 16px; color: var(--text-secondary); font-size: .82rem; }
 .calendar-feedback { display: flex; align-items: center; gap: 10px; }
 .calendar-feedback--error { background: var(--danger-bg); color: var(--danger-text); flex-wrap: wrap; }

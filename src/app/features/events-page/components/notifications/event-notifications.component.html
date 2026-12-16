@@ -1,0 +1,63 @@
+<form (ngSubmit)="send()">
+  <label>Destinatários
+    <select name="scope" [(ngModel)]="activity" (ngModelChange)="resetRecipients()" [disabled]="busy()">
+      <option [ngValue]="0">Inscritos no evento</option>
+      @for (item of activities; track item.id) { <option [ngValue]="item.id">{{ item.title }} · {{ item.start_date | date:'dd/MM HH:mm' }}</option> }
+    </select>
+  </label>
+  <label class="choice"><input type="checkbox" name="selectedOnly" [(ngModel)]="selectedOnly"
+    (ngModelChange)="resetRecipients()" [disabled]="busy()"> Escolher destinatários individualmente</label>
+  @if (selectedOnly) {
+    <div class="controls">
+      <input type="search" #term maxlength="100" aria-label="Buscar destinatários" placeholder="Nome ou e-mail"
+        (keydown.enter)="$event.preventDefault(); find(term.value)" [disabled]="busy()" [value]="search">
+      <button type="button" [disabled]="busy()" (click)="find(term.value)">Buscar inscritos</button>
+    </div>
+    <div class="picker">
+      @for (row of people(); track row.id) {
+        @if (row.user; as user) {
+          <label class="choice"><input #check type="checkbox" [checked]="selected.has(user.id)"
+            [disabled]="busy() || (selected.size >= 500 && !selected.has(user.id))"
+            (change)="check.checked ? selected.set(user.id, user.name) : selected.delete(user.id)">
+            {{ user.name }} · {{ user.email_address }}
+          </label>
+        }
+      } @empty { @if (searched) { <p>Nenhuma inscrição ativa nesta página.</p> } }
+      @if (peopleCursor) { <button type="button" [disabled]="busy()" (click)="find(search, true)">Mais inscritos</button> }
+    </div>
+    <details><summary>{{ selected.size }} de 500 selecionados</summary>
+      @for (entry of selected.entries(); track entry[0]) {
+        <button type="button" [disabled]="busy()" (click)="selected.delete(entry[0])">Remover {{ entry[1] }}</button>
+      }
+    </details>
+  }
+  <label>Assunto<input name="title" required maxlength="255" [(ngModel)]="title" [disabled]="busy()"></label>
+  <label>Mensagem<textarea name="message" required rows="4" maxlength="10000" [(ngModel)]="message" [disabled]="busy()"></textarea></label>
+  <button class="primary" [disabled]="busy() || !title.trim() || !message.trim() || (selectedOnly && !selected.size)">Enviar pelo site e por e-mail</button>
+</form>
+@if (busy()) { <p role="status">Processando…</p> }
+@if (error()) { <p role="alert">{{ error() }}</p> }
+@if (success()) { <p role="status">{{ success() }}</p> }
+<div class="controls"><h3>Avisos enviados</h3><button [disabled]="busy()" (click)="history()">Atualizar histórico</button></div>
+@for (notice of sent(); track notice.id) {
+  <article>
+    <details>
+      <summary>{{ notice.title }}<small>{{ notice.created_at | date:'dd/MM/yyyy HH:mm' }} · {{ labels[notice.audience] }} · {{ labels[notice.status] }}</small></summary>
+      <p>{{ notice.message }}</p>
+      <small>{{ notice.sender_name }}</small>
+      <button [disabled]="busy()" (click)="inspect(notice.id)">Consultar entrega</button>
+      @if (delivery(); as info) {
+        @if (info.notification_id === notice.id) {
+          <p>{{ labels[info.status] }} · {{ info.recipient_count }} destinatários</p>
+          <p>E-mails enviados {{ info.email_sent }} · Pendentes {{ info.email_pending }} · Falhas {{ info.email_failed }}</p>
+          @if (info.email_failed) { <button [disabled]="busy()" (click)="retry(notice.id, 'failed')">Reenviar e-mails com falha</button> }
+          @if (info.outbox_pending || info.last_outbox_error) {
+            <p>{{ info.outbox_pending }} envios aguardando encaminhamento.</p>
+            <button [disabled]="busy()" (click)="retry(notice.id, 'dispatch')">Retomar encaminhamento</button>
+          }
+        }
+      }
+    </details>
+  </article>
+} @empty { @if (!busy() && !error()) { <p>Nenhum aviso enviado.</p> } }
+@if (cursor) { <button [disabled]="busy()" (click)="history(true)">Mais avisos</button> }

@@ -11,17 +11,12 @@
       }
       <div class="event-hero__copy">
         <div class="tags">
-          <span>{{ categoryLabel(currentEvent.category) }}</span>
-          <span>{{ formatLabel(currentEvent.format) }}</span>
-          @if (currentEvent.status; as publicationStatus) {
-            <span>{{ publicationStatusLabel(publicationStatus) }}</span>
-          }
-          @if (currentEvent.execution_status; as executionStatus) {
-            <span>{{ executionStatusLabel(executionStatus) }}</span>
-          }
+          {{ categoryLabel(currentEvent.category) }} · {{ formatLabel(currentEvent.format) }}
+          @if (currentEvent.status && currentEvent.status !== 'PUBLISHED') { · {{ publicationStatusLabel(currentEvent.status) }} }
+          @if (currentEvent.execution_status) { · {{ executionStatusLabel(currentEvent.execution_status) }} }
         </div>
         <h1>{{ currentEvent.title }}</h1>
-        <p class="event-summary">{{ currentEvent.summary || 'A organização ainda não publicou um resumo para este evento.' }}</p>
+        @if (currentEvent.summary) { <p class="event-summary">{{ currentEvent.summary }}</p> }
       </div>
 
       <aside class="enrollment-card">
@@ -39,6 +34,9 @@
             {{ enrollmentStatusLabel(currentEvent.enrollment_status) }}
           </strong>
         </div>
+        @if (currentEvent.enrollment_status) {
+          <app-activity-capacity [eventId]="currentEvent.id" [revision]="subscribed()" />
+        }
         @if (subscribed() || canSubscribe()) {
           <button type="button" [disabled]="subscriptionBusy()" (click)="toggleSubscription()">
             @if (subscriptionBusy()) {
@@ -49,8 +47,6 @@
               Inscrever-se
             }
           </button>
-        } @else {
-          <p class="enrollment-unavailable">{{ enrollmentStatusLabel(currentEvent.enrollment_status) }}</p>
         }
         @if (currentEvent.enrollment_start_date || currentEvent.enrollment_end_date) {
           <p class="enrollment-window">
@@ -74,15 +70,13 @@
     <div class="details-layout">
       <section class="content-column">
         <article class="content-card">
-          <span class="section-kicker">Sobre o evento</span>
-          <h2>Apresentação</h2>
+          <h2>Sobre o evento</h2>
           <p class="event-description">{{ currentEvent.content || currentEvent.description || 'A organização ainda não publicou uma descrição detalhada para este evento.' }}</p>
         </article>
 
         <app-event-materials [eventId]="currentEvent.id" [manage]="canManageCertificates()" />
 
         <section class="schedule-card" aria-labelledby="schedule-title">
-          <span class="section-kicker">Programação</span>
           <h2 id="schedule-title">Atividades do evento</h2>
           <p class="schedule-intro">Escolha um dia e veja as atividades em ordem de horário. Opções simultâneas aparecem no mesmo bloco.</p>
 
@@ -245,13 +239,13 @@
       <aside class="feedback-viewport" aria-live="polite" aria-atomic="true">
         @if (errorMessage()) {
           <div class="feedback-toast feedback-toast--error" role="alert">
-            <span class="feedback-icon">!</span><span>{{ errorMessage() }}</span>
+            <span>{{ errorMessage() }}</span>
             <button type="button" (click)="dismissFeedback()" aria-label="Fechar mensagem">×</button>
           </div>
         }
         @if (successMessage()) {
           <div class="feedback-toast feedback-toast--success" role="status">
-            <span class="feedback-icon">✓</span><span>{{ successMessage() }}</span>
+            <span>{{ successMessage() }}</span>
             <button type="button" (click)="dismissFeedback()" aria-label="Fechar mensagem">×</button>
           </div>
         }

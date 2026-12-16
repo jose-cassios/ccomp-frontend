@@ -1,3 +1,4 @@
+import { EventCoverDirective } from '../../../events-page/components/event-cover.directive';
 import { DatePipe } from '@angular/common';
 import { Component, input } from '@angular/core';
 import { MarkdownContentComponent } from '../markdown-content/markdown-content.component';
@@ -15,7 +16,7 @@ export interface NewsPreviewData {
 @Component({
   selector: 'app-news-preview',
   standalone: true,
-  imports: [DatePipe, MarkdownContentComponent],
+  imports: [EventCoverDirective, DatePipe, MarkdownContentComponent],
   templateUrl: './news-preview.component.html',
   styleUrl: './news-preview.component.css',
 })

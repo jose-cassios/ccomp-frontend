@@ -12,9 +12,10 @@ describe('Public event speakers', () => {
     { id: 2, event_id: 1, title: 'Oficina', description: '', start_date: '2026-11-08T14:00', end_date: '2026-11-08T16:00', location: 'Lab 1', type: 'WORKSHOP' },
     { id: 3, event_id: 1, title: 'Palestra', description: '', start_date: '2026-11-08T09:00', end_date: '2026-11-08T10:00', type: 'LECTURE' },
   ];
-  const guests = { allGuests: vi.fn() }; const instructors = { forEvent: vi.fn() };
+  const guests = { allGuests: vi.fn(), activities: vi.fn() }; const instructors = { forEvent: vi.fn() };
   beforeEach(() => {
     vi.resetAllMocks();
+    guests.activities.mockReturnValue(of([]));
     guests.allGuests.mockImplementation((_event: number, activity?: number) => of(activity ? [] : [guest]));
     instructors.forEvent.mockReturnValue(of([]));
     TestBed.configureTestingModule({ imports: [EventSpeakersComponent], providers: [
@@ -51,8 +52,9 @@ describe('Public event speakers', () => {
     expect(dialog.open).toBe(false); expect(document.activeElement).toBe(button);
   });
   it('finds guest activities using the event guest ID instead of the association ID', () => {
-    guests.allGuests.mockImplementation((_event: number, activity?: number) => of(activity === 2 ? [{ ...guest, id: 99, event_guest_id: 7 }] : activity ? [] : [guest]));
+    guests.activities.mockReturnValue(of([activities[0]]));
     const fixture = create(); fixture.nativeElement.querySelector('.person').click(); fixture.detectChanges();
+    expect(guests.activities).toHaveBeenCalledWith(1, 7);
     expect(fixture.componentInstance.profileActivities().map(a => a.id)).toEqual([2]);
   });
   it('keeps guests visible when the instructor API still requires login', () => {
@@ -61,11 +63,11 @@ describe('Public event speakers', () => {
     expect(fixture.componentInstance.error()).toBe(''); expect(fixture.componentInstance.loading()).toBe(false);
   });
   it('cancels pending activity lookups when the dialog closes', () => {
-    const pending = new Subject<EventGuest[]>();
-    guests.allGuests.mockImplementation((_event: number, activity?: number) => activity ? pending : of([guest]));
+    const pending = new Subject<EventActivity[]>();
+    guests.activities.mockReturnValue(pending);
     const fixture = create(); fixture.nativeElement.querySelector('.person').click();
     expect(fixture.componentInstance.activitiesLoading()).toBe(true);
-    fixture.componentInstance.close(); pending.next([{ ...guest, event_guest_id: 7 }]); pending.complete();
+    fixture.componentInstance.close(); pending.next(activities); pending.complete();
     expect(fixture.componentInstance.selected()).toBeNull(); expect(fixture.componentInstance.activitiesLoading()).toBe(false);
     expect(fixture.componentInstance.profileActivities()).toEqual([]);
   });
@@ -93,13 +95,13 @@ describe('Public event speakers', () => {
   });
 
   it('silently omits unavailable activities and keeps successfully loaded ones', () => {
-    guests.allGuests.mockImplementation((_event: number, activity?: number) => activity ? throwError(() => new HttpErrorResponse({ status: 403 })) : of([guest]));
+    guests.activities.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
     const fixture = create(); fixture.nativeElement.querySelector('.person').click(); fixture.detectChanges();
     const dialog = fixture.nativeElement.querySelector('dialog') as HTMLDialogElement;
     expect(dialog.textContent).not.toContain('Atividades no evento');
     expect(dialog.textContent).not.toContain('Tentar novamente');
     expect(dialog.textContent).not.toContain('Não foi possível');
-    guests.allGuests.mockImplementation((_event: number, activity?: number) => activity === 2 ? of([{ ...guest, event_guest_id: 7 }]) : throwError(() => new Error('offline')));
+    guests.activities.mockReturnValue(of([activities[0]]));
     fixture.componentInstance.loadActivities(); fixture.detectChanges();
     expect(dialog.textContent).toContain('Oficina');
     expect(dialog.textContent).not.toContain('Tentar novamente');

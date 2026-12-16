@@ -288,14 +288,16 @@ select:not([multiple]):disabled {
 .details-page .activity-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .event-editor-page .activity-row__badges span,
 .details-page .activity-badges span {
-  border-radius: 999px;
-  padding: 3px 7px;
-  background: var(--brand-tint);
   color: var(--brand-700);
-  font-size: .6rem;
-  font-weight: 850;
-  letter-spacing: .04em;
-  text-transform: uppercase;
+  font-size: .78rem;
+  font-weight: 600;
+}
+.event-editor-page .activity-row__badges span + span,
+.details-page .activity-badges span + span {
+  border-left: 1px solid var(--border-primary);
+  padding-left: .5rem;
+  color: var(--text-secondary);
+  font-weight: 500;
 }
 .event-editor-page .activity-row h3,
 .details-page .activity-card h3 {
@@ -385,7 +387,6 @@ select:not([multiple]):disabled {
   background: #fff;
 }
 .details-page .activity-card__body { min-width: 0; }
-.details-page .activity-badges .activity-badge--registration { background: #eef3f7; color: #49606e; }
 .details-page .activity-meta {
   display: flex;
   flex-wrap: wrap;

@@ -91,7 +91,7 @@
   align-items: center;
   min-height: 46px;
   padding: 0 8px 0 14px;
-  border: 1px solid #d7e3da;
+  border: 1px solid var(--border-primary);
   border-radius: 9px;
   background: var(--white);
   transition: border-color 0.2s, box-shadow 0.2s;
@@ -100,13 +100,6 @@
 .search-control:focus-within {
   border-color: var(--brand-600);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-100) 65%, transparent);
-}
-
-.search-icon {
-  margin-right: 9px;
-  color: var(--text-tertiary);
-  font-size: 1.35rem;
-  line-height: 1;
 }
 
 .search-control input {

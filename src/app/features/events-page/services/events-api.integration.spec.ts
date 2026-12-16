@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { CertificatesService } from './certificates.service';
 import { EventsService } from './events.service';
 import { EventGuestsService } from './event-guests.service';
 import { EventActivity } from '../models/event.model';
@@ -81,38 +82,60 @@ describe('Updated events API contracts', () => {
     request.flush({content: [{id: 1, user: {id: 'u', name: 'Ana', emailAddress: {value: 'a@example.com'}}}]});
   });
 
-  it('posts invitations using email and replies using the accept query parameter', () => {
-    guests.invite(7, ' a@example.com ').subscribe();
-    const invite = http.expectOne(r => r.url.endsWith('/events/7/invitations'));
-    expect(invite.request.method).toBe('POST');
-    expect(invite.request.body).toEqual({ email: 'a@example.com' });
-    invite.flush({response: 'Registrado'});
-    guests.reply('code', false).subscribe();
-    const reply = http.expectOne(r => r.url.endsWith('/events/invitations/code/reply'));
-    expect(reply.request.method).toBe('POST');
-    expect(reply.request.params.get('accept')).toBe('false');
-    expect(reply.request.body).toBeNull();
-    reply.flush({response: 'Recusado'});
+  it('uses event enrollment IDs for activity changes and keeps canceled rows distinguishable', () => {
+    events.getActivityEnrollments(3).subscribe(page => {
+      expect(page.content[0]).toMatchObject({ id: 17, status: 'CANCELED', activity_canceled: true, event_status: 'CHECKED_IN' });
+    });
+    const path = '/events/activities/3/enrollments';
+    http.expectOne(r => r.url.endsWith(path)).flush({ content: [
+      { id: 17, canceled: true, have_check_in: true, event_enrollment_status: 'CHECKED_IN', user: { id: 'u' } },
+    ] });
+    events.changeActivityEnrollment(3, 42, false).subscribe();
+    http.expectOne(r => r.method === 'DELETE' && r.url.endsWith(path + '/42')).flush({});
+    events.changeActivityEnrollment(3, 42, true).subscribe();
+    http.expectOne(r => r.method === 'POST' && r.url.endsWith(path + '/42/restore')).flush({});
+    events.changeEnrollmentStatus(7, 42, 'BANNED').subscribe();
+    const status = http.expectOne(r => r.method === 'PUT' && r.url.endsWith('/events/7/enrollments/42/status'));
+    expect(status.request.body).toEqual({ status: 'BANNED' });
+    status.flush({});
   });
 
-  it('normalizes invitation email value objects and nested activity guests', () => {
-    guests.invitations(7, 'a@example.com', 'cursor').subscribe(page => expect(page.content[0].email).toBe('a@example.com'));
-    const request = http.expectOne(r => r.url.endsWith('/events/7/invitations'));
-    expect(request.request.params.get('email')).toBe('a@example.com');
+  it('keeps bulk attendance and certificate requests scoped to the selected event or activity', () => {
+    events.markAllActivityAttendance(3).subscribe();
+    http.expectOne(r => r.method === 'POST' && r.url.endsWith('/events/activity/3/attendance/all')).flush({});
+    const certificates = TestBed.inject(CertificatesService);
+    certificates.emailAllParticipants(7).subscribe();
+    http.expectOne(r => r.method === 'POST' && r.url.endsWith('/events/7/certificates/manual/email/all')).flush({});
+    certificates.emailAllParticipants(7, 3).subscribe();
+    http.expectOne(r => r.method === 'POST' && r.url.endsWith('/events/7/activities/3/certificates/manual/email/all')).flush({});
+  });
+
+  it('links a guest to an existing account in an activity', () => {
+    guests.linkAccount(7, 8, 3, ' a@example.com ').subscribe();
+    const link = http.expectOne(r => r.url.endsWith('/events/7/guests/8/account'));
+    expect(link.request.method).toBe('PATCH');
+    expect(link.request.body).toEqual({ email: 'a@example.com', activity_id: 3 });
+    link.flush(null);
+  });
+
+  it('searches guests by name and normalizes nested activity guests', () => {
+    guests.guests(7, 'cursor', undefined, ' Ana ').subscribe();
+    const request = http.expectOne(r => r.url.endsWith('/events/7/guests'));
+    expect(request.request.params.get('searchTerm')).toBe('Ana');
     expect(request.request.params.get('cursor')).toBe('cursor');
-    request.flush({content: [{id: 1, code: 'c', email_address: {value: 'a@example.com'}, status: 'PENDING'}]});
+    request.flush({content: []});
     guests.guests(7, undefined, 3).subscribe(page => expect(page.content[0].user_id).toBe('u'));
     http.expectOne(r => r.url.endsWith('/events/activities/3/guests')).flush({content: [{id: 2, event_guest: {id: 1, user_id: 'u', status: 'CONFIRMED', visibility: 'PUBLIC'}}]});
   });
 
-  it('updates guest preferences and cancels invitations using their own ids', () => {
+  it('updates and deletes guest profiles using the event and profile ids', () => {
     guests.update(7, 4, {visibility: 'PRIVATE'}).subscribe();
     const update = http.expectOne(r => r.url.endsWith('/events/7/guests/4'));
     expect(update.request.method).toBe('PATCH');
     expect(update.request.body).toEqual({visibility: 'PRIVATE'});
     update.flush({});
-    guests.cancel(8).subscribe();
-    const cancel = http.expectOne(r => r.url.endsWith('/events/invitations/8'));
+    guests.deleteGuest(7, 8).subscribe();
+    const cancel = http.expectOne(r => r.url.endsWith('/events/7/guests/8'));
     expect(cancel.request.method).toBe('DELETE'); cancel.flush({});
   });
 });

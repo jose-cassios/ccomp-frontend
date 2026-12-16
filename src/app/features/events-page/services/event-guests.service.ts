@@ -3,7 +3,7 @@ import { HttpParams } from '@angular/common/http';
 import { EMPTY, expand, map, reduce } from 'rxjs';
 import { ApiService } from '../../../core/api/api.service';
 import { ApiConfig } from '../../../core/api/api.config';
-import { ApiMessage } from '../models/event.model';
+import { ApiMessage, EventActivity } from '../models/event.model';
 
 export interface EventGuest {
   id: number;
@@ -17,24 +17,12 @@ export interface EventGuest {
   event_guest_id?: number;
   role?: GuestRole;
 }
-export type GuestRole = 'PRESENTER' | 'SPECIAL_GUEST' | 'MODERATOR' | 'LISTENER';
-export interface GuestProfile { name: string; description: string; }
+export type GuestRole = 'PRESENTER' | 'ASSISTANT' | 'SPECIAL_GUEST' | 'MODERATOR' | 'LISTENER';
+export interface GuestProfile { name: string; description: string; account_email?: string; }
 export interface GuestCreatedResponse extends ApiMessage { id?: number; }
-export interface GuestInvitation {
-  id: number;
-  code: string;
-  email: string;
-  status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
-  expires_at: string | null;
-}
 interface WireGuest extends Omit<EventGuest, 'user_id'> {
   user_id?: string; userId?: string; imageUrl?: string; email_address?: string; emailAddress?: string;
   image_key?: string; imageKey?: string; eventGuestId?: number;
-}
-interface WireInvitation extends Omit<GuestInvitation, 'email' | 'expires_at'> {
-  email_address?: string | { value: string };
-  emailAddress?: string | { value: string };
-  expires_at?: string; expiresAt?: string;
 }
 interface Page<T> { content: T[]; next_cursor?: string | null; nextCursor?: string | null }
 
@@ -69,10 +57,10 @@ export class EventGuestsService {
   removeImage(eventId: number, guestId: number) {
     return this.api.delete<void>(`/events/${eventId}/guests/${guestId}/image`);
   }
-  guests(eventId: number, cursor?: string, activityId?: number) {
+  guests(eventId: number, cursor?: string, activityId?: number, term = '') {
     const path = activityId ? `/events/activities/${activityId}/guests` : `/events/${eventId}/guests`;
     return this.api.get<Page<WireGuest | { eventGuest?: WireGuest; event_guest?: WireGuest }>>(path, {
-      params: this.params(cursor),
+      params: !activityId && term.trim() ? this.params(cursor).set('searchTerm', term.trim()) : this.params(cursor),
     }).pipe(map((page) => ({
       content: page.content.map((row) => {
         const guest = ('eventGuest' in row ? row.eventGuest : undefined)
@@ -88,26 +76,20 @@ export class EventGuestsService {
       next_cursor: page.next_cursor ?? page.nextCursor ?? null,
     })));
   }
-  invitations(eventId: number, email = '', cursor?: string) {
-    let params = this.params(cursor);
-    if (email.trim()) params = params.set('email', email.trim());
-    return this.api.get<Page<WireInvitation>>(`/events/${eventId}/invitations`, { params }).pipe(map((page) => ({
-      content: page.content.map((item): GuestInvitation => {
-        const email = item.email_address ?? item.emailAddress;
-        return { ...item, email: typeof email === 'string' ? email : email?.value ?? '',
-          expires_at: item.expires_at ?? item.expiresAt ?? null };
-      }),
-      next_cursor: page.next_cursor ?? page.nextCursor ?? null,
-    })));
+  linkAccount(eventId: number, guestId: number, activityId: number, email: string) {
+    return this.api.patch<void>(`/events/${eventId}/guests/${guestId}/account`, { activity_id: activityId, email: email.trim() });
   }
-  invite(eventId: number, email: string) {
-    return this.api.post<ApiMessage>(`/events/${eventId}/invitations`, { email: email.trim() });
+  activities(eventId: number, guestId: number) {
+    return this.api.get<EventActivity[]>(`/events/${eventId}/guests/${guestId}/activities`);
   }
-  cancel(id: number) { return this.api.delete<ApiMessage>(`/events/invitations/${id}`); }
-  reply(code: string, accept: boolean) {
-    return this.api.post<ApiMessage>(`/events/invitations/${encodeURIComponent(code)}/reply`, null, {
-      params: new HttpParams().set('accept', accept),
-    });
+  images(eventId: number) {
+    return this.api.get<{guest_id: number; content_type: string; content: string}[]>(`/events/${eventId}/guests/images`).pipe(
+      map(items => new Map(items.filter(item => /^image\/(png|jpeg|webp)$/i.test(item.content_type) && item.content)
+        .map(item => [item.guest_id, 'data:' + item.content_type + ';base64,' + item.content]))),
+    );
+  }
+  deleteGuest(eventId: number, guestId: number) {
+    return this.api.delete<void>(`/events/${eventId}/guests/${guestId}`);
   }
   update(eventId: number, guestId: number, update: Partial<Pick<EventGuest, 'status' | 'visibility'>>) {
     return this.api.patch<ApiMessage>(`/events/${eventId}/guests/${guestId}`, update);

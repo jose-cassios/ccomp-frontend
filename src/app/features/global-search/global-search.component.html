@@ -1,6 +1,5 @@
 <main class="search-page">
   <header class="search-header">
-    <span class="search-kicker">Busca global</span>
     <h1>Encontre conteúdos da plataforma</h1>
     <p>Pesquise por termos presentes em títulos, resumos e conteúdos de eventos, notícias e clubes.</p>
     <form class="search-form" role="search" (submit)="$event.preventDefault(); submitSearch(searchInput.value)">
@@ -47,7 +46,6 @@
                 <strong>{{ result.title }}</strong>
                 <span>{{ excerpt(result) }}</span>
               </span>
-              <span class="result-arrow" aria-hidden="true">→</span>
             </a>
           } @empty {
             <p class="empty-group">Nenhum resultado nesta seção.</p>

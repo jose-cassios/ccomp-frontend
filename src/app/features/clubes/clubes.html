@@ -51,10 +51,9 @@
     <section class="management-section">
       <div class="management-heading">
         <div>
-          <span class="eyebrow">Participação e gestão</span>
           <h2>Meus clubes</h2>
         </div>
-        <button type="button" class="secondary-button" [disabled]="managedLoading()" (click)="loadManagedClubs()">Atualizar meus clubes</button>
+        <button type="button" class="secondary-button" [disabled]="managedLoading()" (click)="loadManagedClubs()">Atualizar</button>
       </div>
 
       @if (managementError()) {
@@ -70,7 +69,7 @@
               <div>
                 <span>{{ publicationLabel(club) }}</span>
                 <h3>{{ club.name }}</h3>
-                <p>{{ club.summary || 'Sem resumo.' }}</p>
+                @if (club.summary) { <p>{{ club.summary }}</p> }
               </div>
               <div class="row-actions">
                 <button type="button" [disabled]="enrollingClubId() !== null" (click)="unenroll(club)">Sair do clube</button>
@@ -109,13 +108,10 @@
       <header class="modal-header">
         <div>
           @if (activeModal() === 'details') {
-            <span class="eyebrow">Detalhes do clube</span>
             <h2 id="club-modal-title">{{ selectedClub()?.name }}</h2>
           } @else if (activeModal() === 'editor') {
-            <span class="eyebrow">Gestão de clubes</span>
             <h2 id="club-modal-title">{{ editingClub() ? 'Editar clube' : 'Novo clube' }}</h2>
           } @else {
-            <span class="eyebrow">Participantes</span>
             <h2 id="club-modal-title">Membros de {{ selectedClub()?.name }}</h2>
           }
         </div>
@@ -207,7 +203,7 @@
             <span>Limite de membros</span>
             <input type="number" formControlName="max_members" min="0" step="1" placeholder="Sem limite" />
             <small class="hint">Conta apenas membros ativos, sem incluir instrutores. Zero bloqueia novas inscrições de membros.</small>
-            @if (selectedClub()?.max_members != null) { <small class="hint">O limite pode ser alterado; a remoção do limite ainda não é suportada pela API.</small> }
+            @if (selectedClub()?.max_members != null) { <small class="hint">Você pode alterar o número de vagas. Ainda não é possível remover o limite.</small> }
             @if (clubForm.controls.max_members.touched && clubForm.controls.max_members.invalid) { <small>Informe um número inteiro maior ou igual a zero.</small> }
           </label>
 

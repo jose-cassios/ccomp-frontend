@@ -1,12 +1,11 @@
 import { Component, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
-import { MatIconModule } from '@angular/material/icon';
 
 @Component({
   selector: 'app-footer',
   standalone: true,
-  imports: [CommonModule, RouterModule, MatIconModule],
+  imports: [CommonModule, RouterModule],
   templateUrl: './footer.html',
   styleUrl: './footer.css',
 })
@@ -16,7 +15,7 @@ export class Footer {
   readonly quickLinks = [
     { label: 'Eventos', path: '/eventos' },
     { label: 'Notícias', path: '/noticias' },
-    { label: 'Clubes', path: '/clubes' },
-    { label: 'O Curso', path: '/sobre/apresentacao' },
+    { label: 'Clubes', path: '/projetos/clubes' },
+    { label: 'Sobre o curso', path: '/sobre/apresentacao' },
   ];
 }

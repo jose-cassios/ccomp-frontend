@@ -1,7 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, ElementRef, Input, OnChanges, SimpleChanges, ViewChild, computed, inject, signal } from '@angular/core';
-import { Subscription, catchError, finalize, forkJoin, from, map, mergeMap, of, toArray } from 'rxjs';
+import { Subscription, catchError, finalize, forkJoin, of } from 'rxjs';
 import { EventActivity, eventActivityTypeLabel } from '../../models/event.model';
 import { ActivityInstructorsService, Instructor } from '../../services/activity-instructors.service';
 import { EventGuest, EventGuestsService } from '../../services/event-guests.service';
@@ -114,15 +114,11 @@ export class EventSpeakersComponent implements OnChanges {
     this.profileActivities.set(known);
     if (!person.guestIds.length || !this.activities.length) return;
     this.activitiesLoading.set(true);
-    this.activityRequest = from(this.activities).pipe(
-      mergeMap(activity => this.guestsApi.allGuests(this.eventId, activity.id).pipe(
-        map(guests => guests.some(guest => person.guestIds.includes(guest.event_guest_id ?? guest.id)
-          && guest.status === 'CONFIRMED' && guest.visibility === 'PUBLIC') ? activity : null),
-        catchError(() => of(null)),
-      ), 4), toArray(), finalize(() => this.activitiesLoading.set(false)),
-    ).subscribe(found => {
+    this.activityRequest = forkJoin(person.guestIds.map(id => this.guestsApi.activities(this.eventId, id)
+      .pipe(catchError(() => of([]))))).pipe(finalize(() => this.activitiesLoading.set(false))).subscribe(results => {
       const byId = new Map(known.map(activity => [activity.id, activity]));
-      for (const activity of found) if (activity) byId.set(activity.id, activity);
+      const guestActivities = new Set(results.flat().map(activity => activity.id));
+      for (const activity of this.activities) if (guestActivities.has(activity.id)) byId.set(activity.id, activity);
       this.profileActivities.set([...byId.values()].sort((a, b) => (a.start_date || '').localeCompare(b.start_date || '')));
     });
   }

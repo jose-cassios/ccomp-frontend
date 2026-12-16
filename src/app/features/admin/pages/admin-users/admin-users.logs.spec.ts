@@ -26,7 +26,7 @@ describe('Administração: aba Logs', () => {
     vi.spyOn(fixture.componentInstance, 'reload').mockImplementation(() => {});
     fixture.detectChanges();
     const tabs = Array.from(fixture.nativeElement.querySelectorAll('[role="tab"]')) as HTMLButtonElement[];
-    expect(tabs.map(tab => tab.textContent?.trim())).toEqual(['Usuários', 'Auditoria', 'Logs']);
+    expect(tabs.map(tab => tab.textContent?.trim())).toEqual(['Usuários', 'Auditoria', 'Logs', 'Servidor']);
     tabs[2].click();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('app-admin-infra-logs')).not.toBeNull();
@@ -41,7 +41,7 @@ describe('Administração: aba Logs', () => {
     vi.spyOn(fixture.componentInstance, 'reload').mockImplementation(() => {});
     fixture.detectChanges();
     const tabs = Array.from(fixture.nativeElement.querySelectorAll('[role="tab"]')) as HTMLButtonElement[];
-    expect(tabs.map(tab => tab.textContent?.trim())).toEqual(['Usuários', 'Auditoria']);
+    expect(tabs.map(tab => tab.textContent?.trim())).toEqual(['Usuários', 'Auditoria', 'Servidor']);
     fixture.componentInstance.selectSection('logs');
     expect(fixture.componentInstance.activeSection()).toBe('users');
     expect(logs.search).not.toHaveBeenCalled();

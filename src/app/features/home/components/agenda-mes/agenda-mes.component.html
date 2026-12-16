@@ -2,7 +2,6 @@
   <header class="agenda-heading">
     <div>
       <h2 id="agenda-title">Agenda do mês</h2>
-      <p>Explore os dias e encontre seu próximo encontro.</p>
     </div>
     <a class="all-events" routerLink="/eventos">Todos os eventos</a>
   </header>
@@ -10,9 +9,9 @@
   <div class="calendar" [attr.aria-busy]="loading()">
     <div class="calendar-toolbar">
       <div class="month-navigation">
-        <button type="button" aria-label="Mês anterior" (click)="changeMonth(-1)">‹</button>
+        <button type="button" aria-label="Mês anterior" (click)="changeMonth(-1)">Ant.</button>
         <h3 aria-live="polite">{{ monthLabel() }}</h3>
-        <button type="button" aria-label="Próximo mês" (click)="changeMonth(1)">›</button>
+        <button type="button" aria-label="Próximo mês" (click)="changeMonth(1)">Próx.</button>
       </div>
       <div class="calendar-tools">
         <span class="event-count">{{ monthCount() }} {{ monthCount() === 1 ? 'evento no mês' : 'eventos no mês' }}</span>
@@ -83,7 +82,6 @@
         <a class="day-detail" [routerLink]="['/eventos', item.event.id]">
           <span class="detail-time">{{ intervalLabel(item) }}</span>
           <span class="detail-copy"><strong>{{ item.event.title }}</strong><small>{{ categoryLabel(item.event.category) }}</small></span>
-          <span class="detail-arrow" aria-hidden="true">↗</span>
         </a>
       } @empty {
         <p class="empty-day">{{ loading() ? 'Buscando eventos para este dia...' : error() ? 'A agenda não pôde ser carregada por completo.' : 'Nenhum evento programado para este dia.' }}</p>

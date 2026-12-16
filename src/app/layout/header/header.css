@@ -222,7 +222,7 @@
   .user-data { display: none; }
 }
 
-@media (max-width: 1000px) {
+@media (max-width: 1150px) {
   .nav-container { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; }
   .menu-toggle { display: inline-flex; align-items: center; justify-self: start; gap: 8px; min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: .82rem; font-weight: 650; cursor: pointer; }
   .menu-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }

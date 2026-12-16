@@ -1,15 +1,13 @@
 <section class="admin-page">
   <header class="admin-header">
     <div>
-      <span class="eyebrow">Área restrita</span>
       <h1>Administração</h1>
-      <p>Gerencie contas e acompanhe as ações administrativas da plataforma.</p>
       <a routerLink="/admin/arquivos">Gerenciar arquivos da plataforma</a>
     </div>
     <button
       type="button"
       class="refresh-button"
-      [disabled]="isBusy() || (activeSection() === 'users' ? loading() : activeSection() === 'logs' ? logsPanel()?.loading() : auditLoading())"
+      [disabled]="isBusy() || (activeSection() === 'users' ? loading() || loadingMore() : activeSection() === 'server' ? serverLoading() : activeSection() === 'logs' ? logsPanel()?.loading() : auditLoading())"
       (click)="refreshActiveSection()"
     >
       Atualizar
@@ -43,6 +41,10 @@
         [class.admin-tab--active]="activeSection() === 'logs'"
         (click)="selectSection('logs')">Logs</button>
     }
+    <button type="button" role="tab" class="admin-tab"
+      [attr.aria-selected]="activeSection() === 'server'"
+      [class.admin-tab--active]="activeSection() === 'server'"
+      (click)="selectSection('server')">Servidor</button>
   </nav>
 
   @if (errorMessage()) {
@@ -53,33 +55,17 @@
   }
 
   @if (activeSection() === 'users') {
-    <div class="overview" aria-label="Resumo administrativo">
-      <article class="metric-card">
-        <span>Usuários carregados</span>
-        <strong>{{ users().length }}</strong>
-      </article>
-      <article class="metric-card">
-        <span>Seu papel atual</span>
-        <strong>{{ roleLabel(currentUser()?.role) }}</strong>
-      </article>
-      <article class="metric-card">
-        <span>Usuário conectado</span>
-        <strong>{{ currentUser()?.name || 'Carregando...' }}</strong>
-      </article>
-    </div>
-
     <section class="users-card" aria-labelledby="users-title">
       <div class="section-heading">
         <div>
           <h2 id="users-title">Usuários cadastrados</h2>
-          <p>Filtre por status ou papel e gerencie permissões com segurança.</p>
         </div>
         <div class="filters">
           <label>
             <span class="sr-only">Filtrar por status da conta</span>
             <select
               [ngModel]="statusFilter()"
-              [disabled]="loading() || isBusy()"
+              [disabled]="loading() || loadingMore() || isBusy()"
               (ngModelChange)="filterByStatus($event)"
             >
               <option value="">Todos os status</option>
@@ -92,7 +78,7 @@
             <span class="sr-only">Filtrar por papel</span>
             <select
               [ngModel]="roleFilter()"
-              [disabled]="loading() || isBusy()"
+              [disabled]="loading() || loadingMore() || isBusy()"
               (ngModelChange)="filterByRole($event)"
             >
               <option value="">Todos os papéis</option>
@@ -104,29 +90,27 @@
           <label class="search-field">
             <span class="sr-only">Buscar usuário</span>
             <input
+              type="search" [disabled]="loading() || loadingMore() || isBusy()"
               [ngModel]="search()"
               (ngModelChange)="search.set($event)"
-              (keyup.enter)="searchExact()"
+              (keyup.enter)="reload()"
               placeholder="Nome, e-mail ou ID"
             />
           </label>
-          <button type="button" class="exact-search-button" [disabled]="loading() || isBusy()" (click)="searchExact()">
+          <button type="button" class="exact-search-button" [disabled]="loading() || loadingMore() || isBusy()" (click)="reload()">
             Buscar
           </button>
         </div>
       </div>
 
-      <p class="api-note">
-        A API permite filtrar a listagem por status e papel. A busca direta localiza um usuário por e-mail ou ID.
-      </p>
 
       @if (loading()) {
         <p class="empty-state" role="status">Carregando usuários...</p>
-      } @else if (!filteredUsers().length) {
+      } @else if (!users().length) {
         <p class="empty-state">Nenhum usuário encontrado para a busca.</p>
       } @else {
         <div class="users-table" role="table">
-          @for (user of filteredUsers(); track user.id) {
+          @for (user of users(); track user.id) {
             <article class="user-row" role="row">
               <div class="user-details" role="cell">
                 <div class="user-name-row">
@@ -226,12 +210,28 @@
         }
       </section>
     }
+  } @else if (activeSection() === 'server') {
+    @if (serverLoading()) { <p role="status">Consultando servidor…</p> }
+    @if (server(); as data) {
+      <div class="overview" aria-label="Estado do servidor">
+        <article class="metric-card"><span>Horário do servidor</span>
+          <strong>{{ data.server_local_time | date:'dd/MM/yyyy HH:mm:ss' }}</strong><span>{{ data.time_zone }}</span>
+        </article>
+        <article class="metric-card"><span>Memória da aplicação</span>
+          <strong>{{ data.memory_used_percent | number:'1.0-1' }}%</strong>
+          <span>{{ data.memory_used_bytes / 1048576 | number:'1.0-0' }} de {{ data.memory_max_bytes / 1048576 | number:'1.0-0' }} MiB</span>
+        </article>
+        <article class="metric-card"><span>Uso de CPU</span>
+          <strong>{{ data.cpu_usage_percent == null ? 'Indisponível' : (data.cpu_usage_percent | number:'1.0-1') + '%' }}</strong>
+        </article>
+      </div>
+    }
   } @else if (activeSection() === 'audit') {
     <section class="audit-card" aria-labelledby="audit-title">
       <div class="section-heading">
         <div>
           <h2 id="audit-title">Trilha de auditoria</h2>
-          <p>Consulte bloqueios, desbloqueios e alterações de papel registrados pela API.</p>
+          <p>Consulte o histórico de bloqueios e alterações de permissões.</p>
         </div>
       </div>
 

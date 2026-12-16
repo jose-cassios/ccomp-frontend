@@ -1,7 +1,6 @@
 <main class="legal-page">
   <header class="legal-hero">
-    <a class="back-link" routerLink="/">← Voltar para a página inicial</a>
-    <span class="legal-kicker">{{ document().eyebrow }}</span>
+    <a class="back-link" routerLink="/">Voltar para a página inicial</a>
     <h1>{{ document().title }}</h1>
     <p>{{ document().description }}</p>
     <span class="updated-at">Última atualização: {{ document().lastUpdated }}</span>
@@ -12,7 +11,7 @@
       <strong>Leitura importante</strong>
       <p>Este documento orienta o uso da plataforma. Em caso de dúvida, fale conosco antes de utilizar um recurso que envolva sua conta ou dados pessoais.</p>
       <a [routerLink]="document().title === 'Termos de uso' ? '/privacidade' : '/termos'">
-        {{ document().title === 'Termos de uso' ? 'Ler Política de privacidade' : 'Ler Termos de uso' }} →
+        {{ document().title === 'Termos de uso' ? 'Ler Política de privacidade' : 'Ler Termos de uso' }}
       </a>
     </aside>
 

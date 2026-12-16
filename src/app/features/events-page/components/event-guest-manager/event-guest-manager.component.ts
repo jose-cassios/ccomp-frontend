@@ -1,17 +1,15 @@
 import { Component, DestroyRef, Input, OnChanges, OnDestroy, Output, EventEmitter, SimpleChanges, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, finalize, of, switchMap, tap } from 'rxjs';
-import { EventGuest, EventGuestsService, GuestInvitation, GuestRole, GuestProfile } from '../../services/event-guests.service';
+import { EventGuest, EventGuestsService, GuestRole, GuestProfile } from '../../services/event-guests.service';
 import { EventCoverDirective } from '../event-cover.directive';
-import { AuthService } from '../../../auth/services/auth.service';
 import { apiErrorMessage } from '../../../../core/api/api-error';
-import { ApiMessage, apiMessage } from '../../models/event.model';
+import { ApiMessage, EventActivity } from '../../models/event.model';
 
 @Component({
   selector: 'app-event-guest-manager', standalone: true,
-  imports: [ReactiveFormsModule, DatePipe, EventCoverDirective],
+  imports: [ReactiveFormsModule, EventCoverDirective],
   templateUrl: './event-guest-manager.component.html',
   styleUrl: './event-guest-manager.component.css',
 })
@@ -23,13 +21,17 @@ export class EventGuestManagerComponent implements OnChanges, OnDestroy {
   @Output() dirtyChange = new EventEmitter<boolean>();
   private readonly service = inject(EventGuestsService);
   private readonly destroyRef = inject(DestroyRef);
-  readonly auth = inject(AuthService);
+  @Input() activities: EventActivity[] = [];
+  readonly searchTerm = signal('');
+  readonly photos = signal(new Map<number, string>());
+
   private readonly fb = inject(FormBuilder);
   readonly form = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.pattern(/\S/), Validators.maxLength(255)]],
     description: ['', Validators.maxLength(5000)],
   });
-  readonly email = this.fb.nonNullable.control('', [Validators.required, Validators.email]);
+  readonly accountActivity = this.fb.nonNullable.control(0);
+  readonly email = this.fb.nonNullable.control('', [Validators.email, Validators.maxLength(255)]);
   readonly role = this.fb.nonNullable.control<GuestRole>('PRESENTER');
   readonly guests = signal<EventGuest[]>([]);
   readonly linked = signal<EventGuest[]>([]);
@@ -41,8 +43,6 @@ export class EventGuestManagerComponent implements OnChanges, OnDestroy {
   private existingGuestIds = new Set<number>();
   readonly cursor = signal<string | null>(null);
   readonly linkedCursor = signal<string | null>(null);
-  readonly invitations = signal<GuestInvitation[]>([]);
-  readonly invitationCursor = signal<string | null>(null);
   readonly loading = signal(false);
   readonly busy = signal(false);
   readonly message = signal('');
@@ -51,9 +51,9 @@ export class EventGuestManagerComponent implements OnChanges, OnDestroy {
   readonly preview = signal('');
   readonly roles: ReadonlyArray<{ value: GuestRole; label: string }> = [
     { value: 'PRESENTER', label: 'Palestrante convidado' }, { value: 'SPECIAL_GUEST', label: 'Convidado especial' },
+    { value: 'ASSISTANT', label: 'Auxiliar' },
     { value: 'MODERATOR', label: 'Mediador da atividade' }, { value: 'LISTENER', label: 'Ouvinte convidado' },
   ];
-  readonly invitationStatus: Record<string, string> = { PENDING: 'Aguardando aceite', ACCEPTED: 'Aceito', DECLINED: 'Recusado', CANCELLED: 'Cancelado' };
   constructor() {
     this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.reportDirty());
     this.email.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.reportDirty());
@@ -69,10 +69,16 @@ export class EventGuestManagerComponent implements OnChanges, OnDestroy {
     // This panel sits inside the activity form. Enter must not submit that form.
     if (event.target instanceof HTMLInputElement && event.target.type !== 'file') event.preventDefault();
   }
-  load(more = false): void {
+  load(more = false, refreshImages = !more): void {
     if (this.loading() || (more && !this.cursor())) return;
     this.loading.set(true); this.listError.set('');
-    this.service.guests(this.eventId, more ? this.cursor()! : undefined)
+    if (refreshImages) {
+      this.photos.set(new Map());
+      this.service.images(this.eventId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: images => this.photos.set(images), error: () => this.photos.set(new Map()),
+      });
+    }
+    this.service.guests(this.eventId, more ? this.cursor()! : undefined, undefined, this.searchTerm())
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.loading.set(false))).subscribe({
         next: page => {
           this.guests.update(rows => more ? [...rows, ...page.content] : page.content);
@@ -90,8 +96,9 @@ export class EventGuestManagerComponent implements OnChanges, OnDestroy {
   }
   choose(id: number): void {
     if (this.busy() || this.disabled || this.pendingPhoto()) return;
-    if ((this.form.dirty || this.role.dirty || this.file()) && !window.confirm('Descartar as alterações do convidado?')) return;
+    if ((this.form.dirty || this.email.dirty || this.role.dirty || this.file()) && !window.confirm('Descartar as alterações do convidado?')) return;
     const guest = this.guests().find(row => row.id === id) ?? null;
+    this.email.reset(); this.accountActivity.reset();
     this.editing.set(true); this.selected.set(guest); this.clearFile();
     this.form.reset({ name: guest?.name ?? '', description: guest?.description ?? '' });
     this.role.reset(this.linked().find(row => row.event_guest_id === id)?.role ?? 'PRESENTER');
@@ -103,17 +110,18 @@ export class EventGuestManagerComponent implements OnChanges, OnDestroy {
   }
   cancelEdit(): void {
     if (this.busy() || this.disabled) return;
-    if ((this.form.dirty || this.file() || this.pendingPhoto()) && !window.confirm('Descartar as alterações e a foto pendente? O perfil já cadastrado será mantido.')) return;
+    if ((this.form.dirty || this.email.dirty || this.file() || this.pendingPhoto()) && !window.confirm('Descartar as alterações e a foto pendente? O perfil já cadastrado será mantido.')) return;
     this.finishEditing();
   }
   private finishEditing(): void {
     this.pendingPhoto.set(null); this.photoCandidates.set([]);
-    this.selected.set(null); this.form.reset(); this.role.reset();
+    this.selected.set(null); this.email.reset(); this.accountActivity.reset(); this.form.reset(); this.role.reset();
     this.clearFile(); this.editing.set(false); this.reportDirty();
   }
   save(): void {
     if (this.busy() || this.disabled || this.pendingPhoto()) return;
     this.form.markAllAsTouched();
+    if (!this.selected() && this.email.invalid) { this.error.set('Confira o e-mail da conta.'); return; }
     if (this.form.invalid) { this.error.set('Informe o nome do convidado (até 255 caracteres) e uma apresentação de até 5.000 caracteres.'); return; }
     const profile = { name: this.form.controls.name.value.trim(), description: this.form.controls.description.value.trim() };
     const guest = this.selected();
@@ -125,7 +133,7 @@ export class EventGuestManagerComponent implements OnChanges, OnDestroy {
         }))
       : (this.file() ? this.service.allGuests(this.eventId) : of<EventGuest[]>([])).pipe(
           tap(rows => this.existingGuestIds = new Set(rows.map(row => row.id))),
-          switchMap(() => this.service.create(this.eventId, profile)),
+          switchMap(() => this.service.create(this.eventId, this.email.value.trim() ? { ...profile, account_email: this.email.value.trim() } : profile)),
           tap(response => {
             profileSaved = true; this.form.reset(profile);
             // Use an authoritative ID if the API starts returning it; never guess from a name.
@@ -232,22 +240,27 @@ export class EventGuestManagerComponent implements OnChanges, OnDestroy {
       this.selected.set({ ...guest, ...update }); this.load(); this.loadLinked();
     });
   }
-  loadInvitations(more = false): void {
-    if (more && !this.invitationCursor()) return;
-    this.service.invitations(this.eventId, '', more ? this.invitationCursor()! : undefined)
-      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: page => { this.invitations.update(rows => more ? [...rows, ...page.content] : page.content); this.invitationCursor.set(page.next_cursor); },
-        error: e => this.error.set(apiErrorMessage(e, 'Não foi possível consultar os convites.')),
-      });
+  search(value: string) {
+    if (this.loading()) return;
+    this.searchTerm.set(value.trim());
+    this.cursor.set(null);
+    this.guests.set([]);
+    this.load(false, false);
   }
-  invite(): void {
-    this.email.markAsTouched(); if (this.email.invalid) return;
-    this.run(this.service.invite(this.eventId, this.email.value), response => apiMessage(response, 'Convite solicitado para o evento.'), () => {
-      this.email.reset(); this.reportDirty(); this.loadInvitations();
+  linkAccount() {
+    const guest = this.selected(), activity = this.accountActivity.value;
+    if (!guest || !activity || !this.email.value.trim() || this.email.invalid) return;
+    if (!window.confirm('Vincular a conta ' + this.email.value.trim() + ' a ' + guest.name + ' nesta atividade?')) return;
+    this.run(this.service.linkAccount(this.eventId, guest.id, activity, this.email.value), 'Conta vinculada à atividade.', () => {
+      this.email.reset(); this.accountActivity.reset(); this.reportDirty(); this.loadLinked();
     });
   }
-  cancel(invitation: GuestInvitation): void {
-    this.run(this.service.cancel(invitation.id), 'Convite cancelado.', () => this.loadInvitations());
+  removeGuest() {
+    const guest = this.selected();
+    if (!guest || !window.confirm('Excluir ' + guest.name + ', a foto e os vínculos com todas as atividades?')) return;
+    this.run(this.service.deleteGuest(this.eventId, guest.id), 'Convidado excluído.', () => {
+      this.finishEditing(); this.load(); this.loadLinked();
+    });
   }
   private run<T>(request: Observable<T>, message: string | ((response: T) => string), done: () => void): void {
     if (this.busy() || this.disabled) return;

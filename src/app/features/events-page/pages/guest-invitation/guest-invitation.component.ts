@@ -1,7 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
-import { EventGuestsService } from '../../services/event-guests.service';
 import { apiErrorMessage } from '../../../../core/api/api-error';
 import { apiMessage } from '../../models/event.model';
 import { ActivityInstructorsService } from '../../services/activity-instructors.service';
@@ -11,10 +10,11 @@ import { ActivityInstructorsService } from '../../services/activity-instructors.
   template: `
     <main>
       <h1>{{ isInstructor ? 'Convite para ministrar uma atividade' : 'Convite para participar como convidado externo' }}</h1>
-      <p>Use a conta do email que recebeu o convite.</p>
-      <p>{{ isInstructor ? 'Ao aceitar, você passa a ser responsável pela atividade e poderá editar suas informações.' : 'Este convite não concede permissão para editar o evento ou suas atividades.' }}</p>
-      @if (!valid) { <p role="alert">Link inválido ou incompleto. Solicite um novo convite à organização.</p> }
+      @if (!isInstructor) {
+        <p>Este link de convidado foi desativado. Solicite à organização que vincule sua conta à atividade.</p>
+      } @else if (!valid) { <p role="alert">Link inválido ou incompleto. Solicite um novo convite à organização.</p> }
       @else if (!done()) {
+        <p>Use a conta que recebeu o convite para ministrar a atividade.</p>
         <button type="button" [disabled]="busy()" (click)="reply(true)">Aceitar convite</button>
         <button type="button" [disabled]="busy()" (click)="reply(false)">Recusar convite</button>
       }
@@ -28,7 +28,6 @@ import { ActivityInstructorsService } from '../../services/activity-instructors.
 })
 export class GuestInvitationComponent {
   private readonly route = inject(ActivatedRoute);
-  private readonly service = inject(EventGuestsService);
   private readonly instructors = inject(ActivityInstructorsService);
   readonly isInstructor = this.route.snapshot.data?.['invitationKind'] === 'instructor';
   readonly code = this.route.snapshot.queryParamMap.get('code')?.trim() ?? '';
@@ -38,9 +37,9 @@ export class GuestInvitationComponent {
   readonly error = signal('');
   readonly message = signal('');
   reply(accept: boolean) {
-    if (!this.valid || this.busy() || this.done()) return;
+    if (!this.isInstructor || !this.valid || this.busy() || this.done()) return;
     this.busy.set(true); this.error.set('');
-    const request = this.isInstructor ? this.instructors.reply(this.code, accept) : this.service.reply(this.code, accept);
+    const request = this.instructors.reply(this.code, accept);
     request.pipe(finalize(() => this.busy.set(false))).subscribe({
       next: (result) => { this.done.set(true); this.message.set(apiMessage(result, accept ? 'Convite aceito.' : 'Convite recusado.')); },
       error: (e: unknown) => this.error.set(apiErrorMessage(e, 'Não foi possível responder. Confira se está na conta convidada e se o convite ainda é válido.')),

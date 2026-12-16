@@ -4,6 +4,14 @@ import { EMPTY, expand, map, reduce, defer, throwError } from 'rxjs';
 import { ApiService } from '../../../core/api/api.service';
 import { ApiMessage } from '../models/event.model';
 
+export interface EventInstructorProfile {
+  id: number;
+  name: string;
+  description?: string;
+  user_id?: string | null;
+  activities: { activity_id: number; instructor_id: number; role: string; status: string }[];
+}
+
 export interface InstructorInvitation {
   id: number;
   email: string;
@@ -38,11 +46,32 @@ export class ActivityInstructorsService {
       } as Instructor)).filter(row => !row.is_guest)),
     );
   }
-  forEvent(eventId: number) {
+  profiles(eventId: number) {
+    return this.api.get<EventInstructorProfile[]>(`/events/${eventId}/instructor-profiles`);
+  }
+  createProfile(eventId: number, name: string, description: string, email: string) {
+    return this.api.post<EventInstructorProfile>(`/events/${eventId}/instructor-profiles`,
+      { name, description, ...(email ? { account_email: email } : {}) });
+  }
+  updateProfile(eventId: number, id: number, name: string, description: string) {
+    return this.api.patch<EventInstructorProfile>(`/events/${eventId}/instructor-profiles/${id}`, { name, description });
+  }
+  linkProfileAccount(eventId: number, id: number, email: string) {
+    return this.api.patch<EventInstructorProfile>(`/events/${eventId}/instructor-profiles/${id}/account`, { email });
+  }
+  deleteProfile(eventId: number, id: number) {
+    return this.api.delete<void>(`/events/${eventId}/instructor-profiles/${id}`);
+  }
+  assignProfile(eventId: number, id: number, activityId: number, role: string) {
+    return this.api.post<ApiMessage>(`/events/${eventId}/instructor-profiles/${id}/activities/${activityId}`, { role });
+  }
+  forEvent(eventId: number, searchTerm = '') {
     return defer(() => {
       const cursors = new Set<string>();
       const page = (cursor?: string) => this.api.get<{ content: WireInstructor[]; next_cursor?: string | null; nextCursor?: string | null }>(
-        '/events/' + eventId + '/instructors', { params: cursor ? new HttpParams().set('pageSize', 50).set('cursor', cursor) : new HttpParams().set('pageSize', 50) });
+        '/events/' + eventId + '/instructors', { params: new HttpParams({fromObject: {
+          pageSize: 50, ...(cursor ? {cursor} : {}), ...(searchTerm.trim() ? {searchTerm: searchTerm.trim()} : {}),
+        }}) });
       return page().pipe(expand(result => {
         const cursor = result.next_cursor ?? result.nextCursor;
         if (!cursor) return EMPTY;

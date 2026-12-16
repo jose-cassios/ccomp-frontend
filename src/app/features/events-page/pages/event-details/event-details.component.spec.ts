@@ -44,6 +44,7 @@ describe('EventDetailsComponent', () => {
     activities: [],
   };
   const eventsService = {
+    getEventCapacity: vi.fn(() => of({ current_enrollments: 0, max_capacity: null })),
     getActivityCapacity: vi.fn(() => of({ current_enrollments: 0, max_capacity: null })),
 
     getById: vi.fn(() => of(event)),

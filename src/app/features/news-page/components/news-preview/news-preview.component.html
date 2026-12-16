@@ -1,7 +1,7 @@
 <article class="news-preview" [class.news-preview--editor]="editorPreview()">
   <header class="preview-hero" [class.preview-hero--empty]="!news().cover_image_url">
     @if (news().cover_image_url) {
-      <img [src]="news().cover_image_url" [alt]="news().title || 'Imagem de capa da notícia'" />
+      <img [eventCover]="news().cover_image_url || ''" [alt]="news().title || 'Imagem de capa da notícia'" />
     }
     <div class="preview-overlay"></div>
     <div class="preview-heading">
