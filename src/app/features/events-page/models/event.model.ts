@@ -102,6 +102,8 @@ export interface EventActivitiesPage {
 }
 
 export interface EventEnrollment {
+  event_status?: EventEnrollmentState;
+  activity_canceled?: boolean;
   id: number;
   status: EventEnrollmentState;
   created_at: string | null;
@@ -175,7 +177,6 @@ export interface EventsFilter {
 /** Contrato de POST /events. */
 export interface CreateEventPayload {
   max_capacity?: number | null;
-  time_zone: string;
   title: string;
   category: EventCategory;
   format: EventFormat;
@@ -186,20 +187,16 @@ export interface CreateEventPayload {
 /** Contrato de PATCH /events/{eventId}. */
 export interface UpdateEventPayload {
   workload_hours?: number;
-  /** Sent separately through PUT /events/{id}/capacity, never in the generic PATCH. */
-  max_capacity?: number | null;
   organization?: string;
   /** Local do evento, também usado em {evento.local} nos certificados. */
   address?: string;
   instructor_certificate_workload_hours?: number;
   guest_certificate_workload_hours?: number;
   team_certificate_workload_hours?: number;
-  time_zone?: string;
   schedule_conflict_policy?: 'ALLOW' | 'PREVENT';
   title?: string;
   summary?: string;
   content?: string;
-  cover_image_url?: string;
   category?: EventCategory;
   format?: EventFormat;
   start_date?: string;
@@ -210,7 +207,7 @@ export interface UpdateEventPayload {
 }
 
 export interface CreateActivityPayload {
-  max_capacity?: number | null;
+  max_capacity?: number;
   title: string;
   description?: string;
 }

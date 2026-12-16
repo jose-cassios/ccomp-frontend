@@ -1,3 +1,4 @@
+import { provideHttpClient } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { provideRouter, Router } from '@angular/router';
@@ -14,6 +15,7 @@ describe('Header', () => {
       imports: [Header],
       providers: [
         provideRouter([]),
+        provideHttpClient(),
         {
           provide: AuthService,
           useValue: {

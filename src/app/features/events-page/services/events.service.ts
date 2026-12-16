@@ -1,7 +1,7 @@
 import { DEFAULT_EVENT_TIME_ZONE } from '../models/event-time';
-import { HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { EMPTY, Observable, catchError, of, defer, expand, map, reduce, switchMap, throwError } from 'rxjs';
+import { EMPTY, Observable, of, defer, expand, map, reduce, switchMap, throwError } from 'rxjs';
 import { ApiService } from '../../../core/api/api.service';
 import { ApiConfig } from '../../../core/api/api.config';
 import {
@@ -160,6 +160,9 @@ interface ApiEventActivitiesPage {
 }
 
 interface ApiEnrollment {
+  canceled?: boolean;
+  event_enrollment_status?: EventEnrollment['status'];
+  eventEnrollmentStatus?: EventEnrollment['status'];
   have_check_in?: boolean;
   haveCheckIn?: boolean;
   id: number;
@@ -287,25 +290,9 @@ export class EventsService {
   }
 
   update(id: number | string, payload: UpdateEventPayload): Observable<EventDetails> {
-    const { max_capacity, ...details } = payload;
-    return this.api.patch<ApiEvent>(`/events/${encodeURIComponent(id)}`, details).pipe(
-      map((event) => this.toDetails(event)),
-      switchMap(event => max_capacity === undefined ? of(event) : this.setEventCapacity(id, max_capacity)),
+    return this.api.patch<ApiEvent>(`/events/${encodeURIComponent(id)}`, payload).pipe(
+      map(event => this.toDetails(event)),
     );
-  }
-
-  setEventCapacity(id: number | string, maxCapacity: number | null): Observable<EventDetails> {
-    return this.api.put<ApiEvent>(`/events/${encodeURIComponent(id)}/capacity`, { max_capacity: maxCapacity }).pipe(
-      map(event => ({ ...this.toDetails(event), max_capacity: maxCapacity })),
-      catchError(error => this.capacityError(error)),
-    );
-  }
-
-  private capacityError(error: unknown): Observable<never> {
-    if (error instanceof HttpErrorResponse && [404, 405, 501].includes(error.status)) {
-      return throwError(() => new HttpErrorResponse({ status: error.status, error: { message: 'A API ainda não disponibiliza esta alteração de limite de vagas. Os outros dados podem ter sido salvos; o limite não foi alterado. Seus campos foram mantidos para tentar novamente.' } }));
-    }
-    return throwError(() => error);
   }
 
   updateStatus(id: number | string, status: EventPublicationStatus): Observable<EventDetails> {
@@ -402,9 +389,22 @@ export class EventsService {
     ));
   }
 
+  getParticipantActivities(eventId: number, userId: string) {
+    return this.collectActivities(cursor => this.activityPage(
+      `/events/${eventId}/users/${encodeURIComponent(userId)}/activities/subscriptions`, cursor));
+  }
+
+  getEventCapacity(eventId: number) {
+    return this.capacitySummary(`/events/${eventId}/enrollments/summary`);
+  }
+
   getActivityCapacity(activityId: number) {
+    return this.capacitySummary(`/events/activities/${activityId}/enrollments/summary`);
+  }
+
+  private capacitySummary(path: string) {
     return this.api.get<{ current_enrollments?: number; currentEnrollments?: number; max_capacity?: number | null; maxCapacity?: number | null }>(
-      `/events/activities/${activityId}/enrollments/summary`,
+      path,
     ).pipe(map(row => ({ current_enrollments: row.current_enrollments ?? row.currentEnrollments ?? 0,
       max_capacity: row.max_capacity !== undefined ? row.max_capacity : row.maxCapacity ?? null })));
   }
@@ -415,7 +415,12 @@ export class EventsService {
     if (searchTerm.trim()) params = params.set('searchTerm', searchTerm.trim());
     return this.api.get<ApiEnrollmentsPage>(`/events/activities/${activityId}/enrollments`, { params }).pipe(
       map((page) => ({
-        content: page.content.map((item) => this.toEnrollment({ ...item, status: (item.have_check_in ?? item.haveCheckIn) ? 'CHECKED_IN' : item.status ?? 'CONFIRMED' })),
+        content: page.content.map(item => ({
+          ...this.toEnrollment({ ...item, status: item.canceled ? 'CANCELED'
+            : (item.have_check_in ?? item.haveCheckIn) ? 'CHECKED_IN' : item.status ?? 'CONFIRMED' }),
+          event_status: item.event_enrollment_status ?? item.eventEnrollmentStatus,
+          activity_canceled: item.canceled ?? false,
+        })),
         next_cursor: page.nextCursor ?? page.next_cursor ?? null,
       })),
     );
@@ -425,12 +430,25 @@ export class EventsService {
     return this.api.post<ApiMessage>(`/events/activities/${activityId}/enrollments/${eventEnrollmentId}`, null);
   }
 
+  changeActivityEnrollment(activityId: number, enrollmentId: number, restore: boolean) {
+    const path = `/events/activities/${activityId}/enrollments/${enrollmentId}`;
+    return restore ? this.api.post<ApiMessage>(path + '/restore', null) : this.api.delete<ApiMessage>(path);
+  }
+
+  markAllActivityAttendance(activityId: number) {
+    return this.api.post<ApiMessage>(`/events/activity/${activityId}/attendance/all`, null);
+  }
+
   markActivityAttendance(activityId: number, eventEnrollmentId: number): Observable<ApiMessage> {
     return this.api.post<ApiMessage>(`/events/activity/${activityId}/enrollments/${eventEnrollmentId}/attendance`, null);
   }
 
   markEventAttendance(eventId: number, enrollmentId: number): Observable<ApiMessage> {
-    return this.api.put<ApiMessage>(`/events/${eventId}/enrollments/${enrollmentId}/status`, { status: 'CHECKED_IN' });
+    return this.changeEnrollmentStatus(eventId, enrollmentId, 'CHECKED_IN');
+  }
+
+  changeEnrollmentStatus(eventId: number, enrollmentId: number, status: EventEnrollment['status']) {
+    return this.api.put<ApiMessage>(`/events/${eventId}/enrollments/${enrollmentId}/status`, { status });
   }
 
   /** Activity list IDs identify activity links; attendance routes require the event enrollment ID. */
@@ -486,16 +504,8 @@ export class EventsService {
     activityId: number | string,
     payload: UpdateActivityPayload,
   ): Observable<EventActivity> {
-    const { max_capacity, ...details } = payload;
-    return this.api.patch<ApiEventActivity>(
-      `/events/activities/${encodeURIComponent(activityId)}`,
-      { ...details, ...(max_capacity != null ? { max_capacity } : {}) },
-    ).pipe(
-      map(activity => this.toActivity(activity)),
-      switchMap(activity => max_capacity !== null ? of(activity) : this.api.put<ApiEventActivity>(
-        `/events/activities/${encodeURIComponent(activityId)}/capacity`, { max_capacity: null },
-      ).pipe(map(updated => ({ ...this.toActivity(updated), max_capacity: null, capacity: null })), catchError(error => this.capacityError(error)))),
-    );
+    return this.api.patch<ApiEventActivity>(`/events/activities/${encodeURIComponent(activityId)}`, payload)
+      .pipe(map(activity => this.toActivity(activity)));
   }
 
   getEnrollments(
@@ -503,9 +513,11 @@ export class EventsService {
     nextCursor?: string,
     pageSize = 10,
     searchTerm = '',
+    status?: EventEnrollment['status'],
   ): Observable<EventEnrollmentsPage> {
     let params = new HttpParams().set('pageSize', pageSize.toString());
     if (nextCursor) params = params.set('nextCursor', nextCursor);
+    if (status) params = params.set('status', status);
     if (searchTerm.trim()) params = params.set('searchTerm', searchTerm.trim());
 
     return this.api.get<ApiEnrollmentsPage>(
@@ -667,7 +679,7 @@ export class EventsService {
   }
 
   private toEnrollment(enrollment: ApiEnrollment): EventEnrollment {
-    const emailAddress = enrollment.user?.emailAddress;
+    const emailAddress = enrollment.user?.emailAddress ?? enrollment.user?.email_address;
     const email = typeof emailAddress === 'string'
       ? emailAddress
       : emailAddress?.value ?? emailAddress?.address ?? enrollment.user?.email_address ?? '';

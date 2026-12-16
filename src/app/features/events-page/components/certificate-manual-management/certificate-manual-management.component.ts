@@ -73,6 +73,14 @@ export class CertificateManualManagementComponent implements OnInit {
       this.loaded.set(true);
     });
   }
+  searchInstructors(term: string): void {
+    if (!this.allowed || this.busy() || !this.loaded()) return;
+    this.recipient = '';
+    this.clearImages();
+    this.run(this.instructorsApi.forEvent(this.event.id, term.trim()), rows => {
+      this.instructors.set(rows.filter(row => !row.is_guest && row.status === 'CONFIRMED'));
+    });
+  }
   changeKind(): void {
     this.recipient = ''; this.activity = ''; this.guests.set([]); this.clearImages(); this.error.set(''); this.success.set('');
     this.values = { '{evento.title}': this.event.title, '{evento.organizacao}': this.event.organization ?? '', '{evento.local}': this.event.address ?? '' };
@@ -103,7 +111,7 @@ export class CertificateManualManagementComponent implements OnInit {
     } else {
       const person = this.guests().find(row => String(row.id) === this.recipient);
       if (!person || (!automatic && this.level !== 'activity')) return;
-      request = automatic ? this.api.guestCertificate(this.event.id, Number(this.activity), person.id, this.level === 'activity')
+      request = automatic ? this.api.guestCertificate(this.event.id, Number(this.activity), person.event_guest_id ?? person.id, this.level === 'activity')
         : this.api.manualInstructor(this.event.id, { activity_id: Number(this.activity), event_guest_id: person.event_guest_id ?? person.id });
     }
     if (!window.confirm('Emitir o certificado para a pessoa selecionada?')) return;

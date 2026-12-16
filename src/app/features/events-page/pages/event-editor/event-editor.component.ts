@@ -1,8 +1,12 @@
+import { BulkActionsComponent } from '../../components/activity-people/bulk-actions.component';
+import { EventNotificationsComponent } from '../../components/notifications/event-notifications.component';
+import { EnrollmentManagementComponent } from '../../components/activity-people/enrollment-management.component';
+import { EventInstructorProfile } from '../../services/activity-instructors.service';
 import { EventMaterialsComponent } from '../../components/event-materials/event-materials.component';
 import { ParticipantCertificateComponent } from '../../components/certificate-download/participant-certificate.component';
 import { ActivityCapacityComponent } from '../../components/activity-people/activity-capacity.component';
 import { EventRoleCertificatesComponent } from '../../components/certificate-download/event-role-certificates.component';
-import { DEFAULT_EVENT_TIME_ZONE, EVENT_TIME_ZONES, eventTimestamp, eventLocalInput, isEventTimeZone } from '../../models/event-time';
+import { DEFAULT_EVENT_TIME_ZONE, eventTimestamp, eventLocalInput, isEventTimeZone } from '../../models/event-time';
 import { DatePipe, Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, ElementRef, HostListener, ViewChild, computed, inject, OnInit, signal } from '@angular/core';
@@ -69,12 +73,13 @@ const EDITOR_STEPS: ReadonlyArray<{ value: EventEditorStep; label: string; short
 @Component({
   selector: 'app-event-editor',
   standalone: true,
-  imports: [EventMaterialsComponent, ParticipantCertificateComponent, EventCredentialsComponent, ActivityCapacityComponent, DatePipe, ReactiveFormsModule, RouterLink, ActivityPeopleComponent, EventCoverDirective, EventGuestManagerComponent],
+  imports: [BulkActionsComponent, EventNotificationsComponent, EnrollmentManagementComponent, EventMaterialsComponent, ParticipantCertificateComponent, EventCredentialsComponent, ActivityCapacityComponent, DatePipe, ReactiveFormsModule, RouterLink, ActivityPeopleComponent, EventCoverDirective, EventGuestManagerComponent],
   templateUrl: './event-editor.component.html',
   styleUrls: ['./event-editor.component.css', './event-activity-dialog.css', './event-editor-sections.css'],
 })
 export class EventEditorComponent implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  @ViewChild(EventNotificationsComponent) private notices?: EventNotificationsComponent;
   readonly expandedSections = signal<Record<string, boolean>>({ 'event-basics': true });
   readonly formatLabel = eventFormatLabel;
   sectionOpen(id: string): boolean { return !!this.expandedSections()[id]; }
@@ -123,9 +128,7 @@ export class EventEditorComponent implements OnInit {
   readonly guestBusy = signal(false);
   readonly guestDirty = signal(false);
 
-  readonly timeZones = EVENT_TIME_ZONES;
   readonly timeZone = this.fb.nonNullable.control(DEFAULT_EVENT_TIME_ZONE, control => isEventTimeZone(control.value) ? null : { timeZone: true });
-  readonly knownTimeZone = (zone: string) => EVENT_TIME_ZONES.some(item => item.value === zone);
   readonly form = this.fb.nonNullable.group({
     title: ['', [Validators.required, Validators.minLength(4), Validators.maxLength(255)]],
     address: ['', Validators.maxLength(255)],
@@ -147,6 +150,8 @@ export class EventEditorComponent implements OnInit {
   readonly certificateHours = this.fb.group({
     workload_hours: this.fb.control<number | null>(null, [Validators.min(0)]),
     team_certificate_workload_hours: this.fb.control<number | null>(null, [Validators.min(0)]),
+    instructor_certificate_workload_hours: this.fb.control<number | null>(null, [Validators.min(0)]),
+    guest_certificate_workload_hours: this.fb.control<number | null>(null, [Validators.min(0)]),
   });
   readonly activityWorkload = this.fb.control<number | null>(null, [Validators.min(0)]);
   readonly activityForm = this.fb.nonNullable.group({
@@ -158,8 +163,85 @@ export class EventEditorComponent implements OnInit {
     end_date: ['', Validators.required],
     registration_policy: this.fb.nonNullable.control<ActivityRegistrationPolicy>('ACTIVITY_REGISTRANTS_ONLY', Validators.required),
   });
-  readonly manualEnrollmentForm = this.fb.nonNullable.group({ email: ['', [Validators.required, Validators.email]] });
-  readonly instructorForm = this.fb.nonNullable.group({ email: ['', [Validators.required, Validators.email]] });
+  readonly instructorForm = this.fb.nonNullable.group({
+    email: ['', Validators.email], profileId: 0, role: 'INSTRUCTOR',
+  });
+  readonly profiles = signal<EventInstructorProfile[]>([]);
+  readonly editingProfile = signal<EventInstructorProfile | null>(null);
+  readonly profileForm = this.fb.nonNullable.group({
+    name: ['', [Validators.required, Validators.pattern(/\S/), Validators.maxLength(255)]],
+    description: ['', Validators.maxLength(5000)],
+    email: ['', [Validators.email, Validators.maxLength(255)]],
+  });
+  readonly profilesLoading = signal(false);
+  readonly profileError = signal('');
+  readonly profileMessage = signal('');
+
+  loadProfiles() {
+    const event = this.event();
+    if (!event || !this.canManageActivities() || this.profilesLoading()) return;
+    this.profilesLoading.set(true);
+    this.profileError.set('');
+    this.instructorsService.profiles(event.id).pipe(finalize(() => this.profilesLoading.set(false))).subscribe({
+      next: rows => this.profiles.set(rows),
+      error: e => this.profileError.set(apiErrorMessage(e, 'Não foi possível consultar os ministrantes.')),
+    });
+  }
+
+  linkedToActivity(profile: EventInstructorProfile) {
+    return profile.activities?.some(a => a.activity_id === this.editingActivityId() && a.status === 'CONFIRMED');
+  }
+
+  editProfile(profile: EventInstructorProfile | null) {
+    this.editingProfile.set(profile);
+    this.profileForm.reset({ name: profile?.name ?? '', description: profile?.description ?? '', email: '' });
+    this.profileError.set('');
+    this.profileMessage.set('');
+  }
+
+  saveProfile() {
+    const event = this.event(), profile = this.editingProfile();
+    this.profileForm.markAllAsTouched();
+    if (!event || this.peopleBusy() || !this.canManageActivities() || this.profileForm.invalid) return;
+    const {name, description, email} = this.profileForm.getRawValue();
+    const request = profile
+      ? this.instructorsService.updateProfile(event.id, profile.id, name.trim(), description.trim())
+      : this.instructorsService.createProfile(event.id, name.trim(), description.trim(), email.trim());
+    this.peopleBusy.set(true);
+    this.profileError.set('');
+    this.profileMessage.set('');
+    request.pipe(finalize(() => this.peopleBusy.set(false))).subscribe({
+      next: () => {
+        this.editProfile(null);
+        this.profileMessage.set('Perfil salvo. Selecione o ministrante na programação.');
+        this.loadProfiles();
+      },
+      error: e => this.profileError.set(apiErrorMessage(e, 'Não foi possível salvar o perfil.')),
+    });
+  }
+
+  manageProfile(profile: EventInstructorProfile, email?: string) {
+    const event = this.event();
+    if (!event || this.peopleBusy() || !this.canManageActivities()) return;
+    if (email !== undefined && !email.trim()) return;
+    if (!window.confirm(email ? 'Vincular ' + email + ' ao perfil de ' + profile.name + '?'
+      : 'Excluir ' + profile.name + ' e todos os vínculos com atividades deste evento?')) return;
+    const request: Observable<unknown> = email
+      ? this.instructorsService.linkProfileAccount(event.id, profile.id, email.trim())
+      : this.instructorsService.deleteProfile(event.id, profile.id);
+    this.peopleBusy.set(true);
+    this.profileError.set('');
+    this.profileMessage.set('');
+    request.pipe(finalize(() => this.peopleBusy.set(false))).subscribe({
+      next: () => {
+        if (!email && this.editingProfile()?.id === profile.id) this.editProfile(null);
+        if (!email && this.instructorForm.controls.profileId.value === profile.id) this.instructorForm.controls.profileId.reset();
+        this.profileMessage.set(email ? 'Conta vinculada.' : 'Perfil excluído.');
+        this.loadProfiles();
+      },
+      error: e => this.profileError.set(apiErrorMessage(e, 'Não foi possível alterar o perfil.')),
+    });
+  }
   readonly rosterForm = this.fb.nonNullable.group({ name: ['', Validators.maxLength(255)], email: ['', [Validators.required, Validators.email]] });
   readonly instructorRoster = signal<InstructorRosterEntry[]>([]);
   readonly rosterMessage = signal('');
@@ -219,9 +301,13 @@ export class EventEditorComponent implements OnInit {
   }
   private leavePeopleStep(): boolean {
     if (this.activeStep() !== 'team') return true;
-    if ((this.guestDirty() || this.rosterForm.dirty) && typeof window !== 'undefined'
-      && !window.confirm('Há dados de participantes não salvos. Deseja sair desta etapa e descartá-los?')) return false;
-    this.guestDirty.set(false); this.rosterForm.reset(); return true;
+    if (this.notices?.sending()) {
+      this.errorMessage.set('Aguarde o envio do aviso antes de mudar de etapa.');
+      return false;
+    }
+    if ((this.notices?.hasDraft() || this.guestDirty() || this.profileForm.dirty || this.rosterForm.dirty) && typeof window !== 'undefined'
+      && !window.confirm('Há alterações ou avisos não enviados. Deseja descartá-los e sair desta etapa?')) return false;
+    this.guestDirty.set(false); this.editProfile(null); this.rosterForm.reset(); return true;
   }
   addMorePeople(target: 'guests' | 'instructors' = 'guests'): void {
     if (this.isBusy() || this.peopleBusy() || this.guestBusy()) return;
@@ -231,6 +317,7 @@ export class EventEditorComponent implements OnInit {
     this.advanceTo('team');
   }
   loadGuestOptions(more = false): void {
+    if (!more) this.loadProfiles();
     const event = this.event();
     if (!event || this.guestOptionsLoading() || (more && !this.guestOptionsCursor())) return;
     this.guestOptionsLoading.set(true);
@@ -261,8 +348,13 @@ export class EventEditorComponent implements OnInit {
       map(() => { this.activityGuestId.reset(); return true; }),
       catchError(error => { failures.push(apiErrorMessage(error, 'Falha ao vincular convidado.')); return of(false); }),
     ));
+    const {profileId, role} = this.instructorForm.getRawValue();
+    if (profileId) tasks.push(this.instructorsService.assignProfile(event.id, profileId, activity.id, role).pipe(
+      map(() => { this.instructorForm.controls.profileId.reset(); this.loadProfiles(); return true; }),
+      catchError(error => { failures.push(apiErrorMessage(error, 'Falha ao vincular o ministrante.')); return of(false); }),
+    ));
     if (email && !this.hasInstructorInvitation(email)) tasks.push(this.instructorsService.invite(activity.id, email).pipe(
-      map(() => { this.instructorForm.reset(); return true; }),
+      map(() => { this.instructorForm.controls.email.reset(); return true; }),
       catchError(error => { failures.push(apiErrorMessage(error, 'Falha ao convidar ministrante.')); return of(false); }),
     ));
     this.peopleBusy.set(tasks.length > 0);
@@ -292,19 +384,14 @@ export class EventEditorComponent implements OnInit {
     this.eventAttendanceBusyId.set(enrollment.id); this.errorMessage.set(null); this.successMessage.set(null);
     this.eventsService.markEventAttendance(event.id, enrollment.id).pipe(finalize(() => this.eventAttendanceBusyId.set(null))).subscribe({
       next: response => {
-        this.enrollments.update(rows => rows.map(row => row.id === enrollment.id ? { ...row, status: 'CHECKED_IN' } : row));
+        if (this.appliedStatus()) this.loadEnrollments(event.id);
+        else this.enrollments.update(rows => rows.map(row => row.id === enrollment.id ? { ...row, status: 'CHECKED_IN' } : row));
         this.successMessage.set(apiMessage(response, 'Presença confirmada no evento.'));
       },
       error: error => this.errorMessage.set(this.getErrorMessage(error, 'Não foi possível confirmar a presença.')),
     });
   }
   readonly canAddEnrollment = computed(() => this.authService.hasAnyRole(['ADM', 'MODERATOR']));
-  requestManualEnrollment(): void {
-    if (!this.canAddEnrollment() || this.isBusy()) return;
-    this.manualEnrollmentForm.markAllAsTouched();
-    if (this.manualEnrollmentForm.invalid) return;
-    this.errorMessage.set('A inscrição manual por email ainda não está disponível na API. Nenhum participante foi adicionado.');
-  }
   cancelInstructorInvitation(invitation: InstructorInvitation): void {
     if (!this.canManageActivities() || this.isBusy() || this.peopleBusy() || this.guestBusy()) return;
     this.peopleBusy.set(true); this.peopleError.set(''); this.peopleMessage.set('');
@@ -342,6 +429,9 @@ export class EventEditorComponent implements OnInit {
   readonly enrollments = signal<EventEnrollment[]>([]);
   readonly enrollmentsNextCursor = signal<string | null>(null);
   readonly enrollmentSearchTerm = signal('');
+  readonly enrollmentFilter = this.fb.nonNullable.control<EventEnrollment['status'] | ''>('');
+  readonly appliedStatus = signal<EventEnrollment['status'] | undefined>(undefined);
+  readonly enrollmentStates: EventEnrollment['status'][] = ['CONFIRMED', 'CHECKED_IN', 'CANCELED', 'BANNED'];
   readonly enrollmentsLoading = signal(false);
   readonly enrollmentsError = signal<string | null>(null);
   readonly ownedEventIds = signal<ReadonlySet<number>>(new Set());
@@ -444,13 +534,14 @@ export class EventEditorComponent implements OnInit {
     const persistedEnrollmentWindow = Boolean(event?.enrollment_start_date || event?.enrollment_end_date);
     if (policy === 'OPEN_ACCESS' && this.editingExisting() && persistedEnrollmentWindow) {
       this.errorMessage.set(
-        'A API atual não permite remover um período de inscrições já salvo. Mantenha a inscrição obrigatória ou atualize o backend para permitir essa alteração.',
+        'O período de inscrições já foi salvo e não pode ser removido. Você ainda pode alterar as datas ou pausar as inscrições.',
       );
       return;
     }
 
     this.eventRegistrationPolicy.set(policy);
     if (policy === 'OPEN_ACCESS') {
+      if (!event) this.eventCapacity.reset();
       this.form.patchValue({
         enrollment_start_date: '',
         enrollment_end_date: '',
@@ -461,7 +552,7 @@ export class EventEditorComponent implements OnInit {
     this.errorMessage.set(null);
   }
   readonly canManageTeam = computed(() => this.isOwner());
-  readonly canViewEnrollments = this.canEditEvent;
+  readonly canViewEnrollments = computed(() => !!this.event() && this.canEditEvent());
   readonly showOperationFeedback = computed(() =>
     this.operation() === 'loading' || this.operation() === 'deleting',
   );
@@ -498,7 +589,6 @@ export class EventEditorComponent implements OnInit {
     this.certificateHours.valueChanges.pipe(takeUntilDestroyed()).subscribe(registerChanges);
     this.eventCapacity.valueChanges.pipe(takeUntilDestroyed()).subscribe(registerChanges);
     this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(registerChanges);
-    this.timeZone.valueChanges.pipe(takeUntilDestroyed()).subscribe(registerChanges);
     this.presentationForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(registerChanges);
   }
 
@@ -540,7 +630,6 @@ export class EventEditorComponent implements OnInit {
           title: value.title,
           category: value.category,
           format: value.format,
-          time_zone: this.timeZone.value,
           start_date: value.start_date,
           end_date: value.end_date,
         } satisfies CreateEventPayload).pipe(
@@ -617,7 +706,7 @@ export class EventEditorComponent implements OnInit {
   selectStep(step: EventEditorStep): void {
     if (step === this.activeStep()) return;
     if (step === 'schedule' && this.resumeActivity()) { this.continueFromTeam(); return; }
-    if (this.isBusy() || this.peopleBusy() || this.guestBusy() || !this.leavePeopleStep()) return;
+    if (this.isBusy() || this.peopleBusy() || this.guestBusy()) return;
     if (!this.isStepAvailable(step)) {
       this.errorMessage.set('Avance pelas etapas para continuar a criação do evento.');
       return;
@@ -628,9 +717,11 @@ export class EventEditorComponent implements OnInit {
       return;
     }
 
+    if (!this.leavePeopleStep()) return;
     this.activeStep.set(step);
     if (step === 'team' && this.event()) {
       if (this.canViewEnrollments()) this.loadEnrollments(this.event()!.id);
+      this.loadProfiles();
       this.loadRosterFromInvitations();
     }
   }
@@ -779,8 +870,13 @@ export class EventEditorComponent implements OnInit {
 
     const value = this.activityForm.getRawValue();
     const activityId = this.editingActivityId();
+    const previous = this.activities().find(item => item.id === activityId);
+    if (this.activityCapacity.dirty && this.activityCapacity.value === null && (previous?.max_capacity ?? previous?.capacity) != null) {
+      this.errorMessage.set('Informe um número de vagas. Ainda não é possível remover o limite de uma atividade.');
+      return;
+    }
     const payload: ActivityPayload = {
-      ...((this.activityCapacity.value !== null || this.activityCapacity.dirty) ? { max_capacity: this.activityCapacity.value } : {}),
+      ...(this.activityCapacity.value !== null ? { max_capacity: this.activityCapacity.value } : {}),
       title: value.title.trim(),
       description: value.description.trim(),
       type: value.type,
@@ -1139,13 +1235,13 @@ export class EventEditorComponent implements OnInit {
   }
 
   canDeactivate(): boolean {
-    if ((!this.hasUnsavedChanges() && !this.guestDirty() && !this.rosterForm.dirty && !(this.activityDialogDay() && (this.activityForm.dirty || this.activityCapacity.dirty || this.activityGuestId.dirty || this.instructorForm.dirty))) || typeof window === 'undefined') return true;
+    if ((!this.notices?.hasDraft() && !this.profileForm.dirty && !this.hasUnsavedChanges() && !this.guestDirty() && !this.rosterForm.dirty && !(this.activityDialogDay() && (this.activityForm.dirty || this.activityCapacity.dirty || this.activityGuestId.dirty || this.instructorForm.dirty))) || typeof window === 'undefined') return true;
     return window.confirm('Há alterações não salvas. Deseja sair mesmo assim?');
   }
 
   @HostListener('window:beforeunload', ['$event'])
   preventUnsavedUnload(event: BeforeUnloadEvent): void {
-    if (this.hasUnsavedChanges() || this.guestDirty() || this.rosterForm.dirty || (this.activityDialogDay() && (this.activityForm.dirty || this.activityCapacity.dirty || this.activityGuestId.dirty || this.instructorForm.dirty))) event.preventDefault();
+    if (this.notices?.hasDraft() || this.hasUnsavedChanges() || this.guestDirty() || this.profileForm.dirty || this.rosterForm.dirty || (this.activityDialogDay() && (this.activityForm.dirty || this.activityCapacity.dirty || this.activityGuestId.dirty || this.instructorForm.dirty))) event.preventDefault();
   }
 
   private loadEvent(id: string): void {
@@ -1213,7 +1309,8 @@ export class EventEditorComponent implements OnInit {
     if (!currentEvent || !nextCursor || this.enrollmentsLoading()) return;
 
     this.enrollmentsLoading.set(true);
-    this.eventsService.getEnrollments(currentEvent.id, nextCursor, 10, this.enrollmentSearchTerm()).pipe(
+    this.enrollmentsError.set(null);
+    this.eventsService.getEnrollments(currentEvent.id, nextCursor, 10, this.enrollmentSearchTerm(), this.appliedStatus()).pipe(
       finalize(() => this.enrollmentsLoading.set(false)),
     ).subscribe({
       next: (page) => {
@@ -1231,7 +1328,7 @@ export class EventEditorComponent implements OnInit {
 
     this.enrollmentsLoading.set(true);
     this.enrollmentsError.set(null);
-    this.eventsService.getEnrollments(eventId, undefined, 10, searchTerm).pipe(
+    this.eventsService.getEnrollments(eventId, undefined, 10, searchTerm, this.appliedStatus()).pipe(
       finalize(() => this.enrollmentsLoading.set(false)),
     ).subscribe({
       next: (page) => {
@@ -1251,6 +1348,7 @@ export class EventEditorComponent implements OnInit {
     if (!currentEvent) return;
 
     const normalizedTerm = term.trim().slice(0, 100);
+    this.appliedStatus.set(this.enrollmentFilter.value || undefined);
     this.enrollmentSearchTerm.set(normalizedTerm);
     this.enrollments.set([]);
     this.enrollmentsNextCursor.set(null);
@@ -1261,10 +1359,10 @@ export class EventEditorComponent implements OnInit {
   private buildBasicUpdatePayload(): UpdateEventPayload {
     const value = this.form.getRawValue();
     return {
-      ...(this.eventCapacity.dirty ? { max_capacity: this.eventCapacity.value } : {}),
       ...(this.certificateHours.controls.workload_hours.value !== null ? { workload_hours: this.certificateHours.controls.workload_hours.value } : {}),
       ...(this.certificateHours.controls.team_certificate_workload_hours.value !== null ? { team_certificate_workload_hours: this.certificateHours.controls.team_certificate_workload_hours.value } : {}),
-      time_zone: this.timeZone.value,
+      ...(this.certificateHours.value.instructor_certificate_workload_hours != null ? { instructor_certificate_workload_hours: this.certificateHours.value.instructor_certificate_workload_hours } : {}),
+      ...(this.certificateHours.value.guest_certificate_workload_hours != null ? { guest_certificate_workload_hours: this.certificateHours.value.guest_certificate_workload_hours } : {}),
       title: value.title,
       address: value.address.trim(),
       category: value.category,
@@ -1325,8 +1423,11 @@ export class EventEditorComponent implements OnInit {
     if (this.event()?.id !== enrichedEvent.id) {
       this.instructorRoster.set(this.rosterDraft.read(enrichedEvent.id, this.authService.currentUserState()?.id ?? ''));
     }
+    this.timeZone.reset(enrichedEvent.time_zone ?? DEFAULT_EVENT_TIME_ZONE, { emitEvent: false });
     this.event.set(enrichedEvent);
     this.certificateHours.reset({ workload_hours: enrichedEvent.workload_hours ?? null,
+      instructor_certificate_workload_hours: enrichedEvent.instructor_certificate_workload_hours ?? null,
+      guest_certificate_workload_hours: enrichedEvent.guest_certificate_workload_hours ?? null,
       team_certificate_workload_hours: enrichedEvent.team_certificate_workload_hours ?? null }, { emitEvent: false });
     this.eventCapacity.reset(enrichedEvent.max_capacity ?? null, { emitEvent: false });
     this.activities.set(enrichedEvent.activities ?? []);
@@ -1437,6 +1538,7 @@ export class EventEditorComponent implements OnInit {
     this.activeStep.set(step);
     if (step === 'team' && this.event()) {
       if (this.canViewEnrollments()) this.loadEnrollments(this.event()!.id);
+      this.loadProfiles();
       this.loadRosterFromInvitations();
     }
   }

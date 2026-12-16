@@ -133,7 +133,6 @@ describe('EventsService', () => {
 
   it('should create and update events with the current API contracts', () => {
     service.create({
-      time_zone: 'America/Fortaleza',
       title: 'Semana da Computação',
       category: 'ACADEMIC_EDUCATIONAL',
       format: 'IN_PERSON',
@@ -145,7 +144,6 @@ describe('EventsService', () => {
       summary: 'Palestras e oficinas para a comunidade.',
       content: 'Uma programação completa com atividades para estudantes.',
       address: 'Auditório Central, Caxias',
-      cover_image_url: 'https://example.com/capa.jpg',
       category: 'ACADEMIC_EDUCATIONAL',
       format: 'IN_PERSON',
       start_date: '2026-09-10T08:00',
@@ -157,7 +155,6 @@ describe('EventsService', () => {
     service.publish(12).subscribe();
 
     expect(api.post).toHaveBeenCalledWith('/events', {
-      time_zone: 'America/Fortaleza',
       title: 'Semana da Computação',
       category: 'ACADEMIC_EDUCATIONAL',
       format: 'IN_PERSON',
@@ -169,7 +166,6 @@ describe('EventsService', () => {
       summary: 'Palestras e oficinas para a comunidade.',
       content: 'Uma programação completa com atividades para estudantes.',
       address: 'Auditório Central, Caxias',
-      cover_image_url: 'https://example.com/capa.jpg',
       category: 'ACADEMIC_EDUCATIONAL',
       format: 'IN_PERSON',
       start_date: '2026-09-10T08:00',

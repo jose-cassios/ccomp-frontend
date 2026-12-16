@@ -13,7 +13,6 @@ export interface NewsItemType {
 export interface NewsUpdatePayload {
   title?: string;
   summary?: string;
-  cover_image_url?: string;
   featured?: boolean;
   content?: string;
 }

@@ -12,7 +12,6 @@
           <span class="unsaved-indicator"><span></span> Alterações não salvas</span>
         }
       </div>
-      <p>Edite o conteúdo, salve, confira a prévia e publique quando estiver pronto.</p>
     </div>
 
     <div class="editor-actions">
@@ -34,16 +33,18 @@
           {{ news() ? 'Salvar alterações' : 'Criar e salvar' }}
         }
       </button>
-      <button type="button" class="button button--publish" [disabled]="uploadingCover() || !canPublish()" [title]="uploadingCover() ? 'Aguarde o envio da imagem terminar.' : publishDisabledReason()" (click)="publish()">
+      @if (!isPublished() && canAdministerNews()) {
+        <button type="button" class="button button--publish" [disabled]="uploadingCover() || !canPublish()" [title]="uploadingCover() ? 'Aguarde o envio da imagem terminar.' : publishDisabledReason()" (click)="publish()">
         {{ operation() === 'publishing' ? 'Publicando...' : 'Publicar' }}
       </button>
+      }
     </div>
   </header>
 
   @if (operation() !== 'loading') {
     @if (isPublished()) {
       <div class="published-message">
-        Esta notícia está publicada. Você pode atualizar o conteúdo; ao salvar, a versão pública será atualizada.
+        Ao salvar, as alterações ficarão visíveis para os leitores.
       </div>
     }
 
@@ -51,8 +52,7 @@
       <section class="metadata-card" aria-labelledby="metadata-title">
         <div class="section-heading">
           <div>
-            <span class="section-kicker">Informações principais</span>
-            <h2 id="metadata-title">Metadados da notícia</h2>
+            <h2 id="metadata-title">Dados da notícia</h2>
           </div>
           <label class="featured-toggle">
             <input type="checkbox" formControlName="featured" />
@@ -78,39 +78,25 @@
             }
           </label>
 
-          <label class="field field--wide">
-            <span>URL da imagem de capa *</span>
-            <input type="url" formControlName="cover_image_url" placeholder="https://exemplo.com/imagem.jpg" />
-            @if (form.controls.cover_image_url.touched && form.controls.cover_image_url.invalid) {
-              <strong>Informe uma URL completa iniciada por http:// ou https://.</strong>
-            }
-          </label>
-
           <div class="field field--wide upload-field">
-            <span>Ou envie uma imagem</span>
-            <label class="upload-button" [attr.aria-busy]="uploadingCover()">
-              {{ uploadingCover() ? 'Enviando imagem...' : 'Selecionar imagem de capa' }}
-              <input
-                type="file"
-                accept="image/*"
-                [disabled]="!canUploadCover() || uploadingCover() || isBusy()"
-                (change)="uploadCover($event)"
-              />
+            <span>Imagem de capa</span>
+            <label class="upload-button">
+              {{ coverPreviewUrl() ? 'Trocar imagem' : 'Selecionar imagem' }}
+              <input type="file" accept="image/jpeg,image/png,image/webp" [disabled]="isBusy()" (change)="uploadCover($event)" />
             </label>
-            @if (canUploadCover()) {
-              <small>Após enviar a imagem, clique em Salvar alterações para aplicar a capa.</small>
-            } @else {
-              <small>A API permite enviar arquivos apenas como administrador ou moderador. Use uma URL pública no campo acima.</small>
+            @if (coverPreviewUrl()) {
+              <button type="button" class="button" [disabled]="isBusy()" (click)="removeCover()">Remover capa</button>
             }
+            <small>PNG, JPEG ou WebP. A capa será atualizada ao salvar.</small>
           </div>
           @if (coverPreviewUrl()) {
           <div class="field field--wide cover-preview">
             <span>Prévia da capa</span>
-            <img [src]="coverPreviewUrl()" alt="Prévia da imagem de capa"
+            <img [eventCover]="coverPreviewUrl()" alt="Prévia da imagem de capa"
               (error)="failedCoverUrl.set(coverPreviewUrl())"
               (load)="failedCoverUrl.set(null)" />
             @if (failedCoverUrl() === coverPreviewUrl()) {
-              <strong role="status">Não foi possível exibir a capa. A URL precisa ser pública e acessível pelo navegador. Se você enviou um arquivo, a API pode ter retornado um endereço interno do armazenamento.</strong>
+              <strong role="status">Não foi possível exibir a capa.</strong>
             }
           </div>
           }
@@ -120,7 +106,6 @@
       <section class="content-section" aria-labelledby="content-title">
         <div class="section-heading">
           <div>
-            <span class="section-kicker">Corpo da publicação</span>
             <h2 id="content-title">Conteúdo em Markdown</h2>
           </div>
           <span class="content-help">Use a barra de ferramentas ou a sintaxe Markdown.</span>
@@ -151,7 +136,6 @@
       <section class="collaboration-card" aria-labelledby="collaboration-title">
         <div class="section-heading">
           <div>
-            <span class="section-kicker">Colaboração</span>
             <h2 id="collaboration-title">Editores da notícia</h2>
           </div>
           <span class="content-help">Editores podem ajudar a manter este conteúdo.</span>
@@ -208,9 +192,11 @@
         <button type="button" class="button button--primary" [disabled]="isBusy() || uploadingCover() || form.invalid" (click)="save()">
           {{ news() ? 'Salvar alterações' : 'Criar e salvar' }}
         </button>
-        <button type="button" class="button button--publish" [disabled]="uploadingCover() || !canPublish()" [title]="uploadingCover() ? 'Aguarde o envio da imagem terminar.' : publishDisabledReason()" (click)="publish()">
+        @if (!isPublished() && canAdministerNews()) {
+          <button type="button" class="button button--publish" [disabled]="uploadingCover() || !canPublish()" [title]="uploadingCover() ? 'Aguarde o envio da imagem terminar.' : publishDisabledReason()" (click)="publish()">
           Publicar
         </button>
+        }
       </div>
     </footer>
   }
@@ -225,7 +211,7 @@
       }
       @if (errorMessage()) {
         <div class="feedback-toast feedback-toast--error" role="alert">
-          <span class="feedback-icon" aria-hidden="true">!</span>
+
           <span>{{ errorMessage() }}</span>
           <button type="button" class="feedback-dismiss" (click)="dismissFeedback()" aria-label="Fechar mensagem">
             ×
@@ -234,7 +220,7 @@
       }
       @if (successMessage()) {
         <div class="feedback-toast feedback-toast--success" role="status">
-          <span class="feedback-icon" aria-hidden="true">✓</span>
+
           <span>{{ successMessage() }}</span>
           <button type="button" class="feedback-dismiss" (click)="dismissFeedback()" aria-label="Fechar mensagem">
             ×

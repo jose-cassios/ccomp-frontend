@@ -31,7 +31,8 @@ describe('Banner', () => {
   it('should always render the default hero card when no global highlight is configured', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.news-card')).not.toBeNull();
-    expect(fixture.nativeElement.textContent).toContain('Semana de Tecnologia');
+    expect(fixture.nativeElement.textContent).toContain('Agenda da Computação');
+    expect(fixture.nativeElement.querySelector('.news-card a')?.getAttribute('href')).toBe('/eventos');
   });
 
   it('should expose highlight management only when the caller grants permission', () => {

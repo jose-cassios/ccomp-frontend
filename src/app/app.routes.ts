@@ -63,6 +63,11 @@ export const routes: Routes = [
           data: { roles: ADMIN_PANEL_ROLES },
         },
         {
+          path: 'avisos',
+          loadComponent: () => import('./features/events-page/components/notifications/inbox.component').then(m => m.InboxComponent),
+          canActivate: [authGuard],
+        },
+        {
           path: 'minha-conta',
           loadComponent: () => import('./features/auth/pages/account/account.component').then(m => m.AccountComponent),
           canActivate: [authGuard],

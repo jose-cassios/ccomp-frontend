@@ -9,6 +9,7 @@ describe('Guest registration workflow', () => {
   let component: EventGuestManagerComponent;
   let fixture: ComponentFixture<EventGuestManagerComponent>;
   const service = {
+    images: vi.fn(() => of(new Map<number, string>())),
     allGuests: vi.fn(() => of([guest])),
     guests: vi.fn(() => of({ content: [guest], next_cursor: null })),
     create: vi.fn(() => of({ message: 'Created' })), profile: vi.fn(() => of({})),

@@ -1,3 +1,4 @@
+import { EventCoverDirective } from '../../../events-page/components/event-cover.directive';
 import { AuthService } from '../../../auth/services/auth.service';
 import { NEWS_MODERATION_ROLES } from '../../../auth/config/auth.config';
 import { Location } from '@angular/common';
@@ -8,8 +9,7 @@ import { Component, HostListener, OnInit, computed, inject, signal } from '@angu
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
-import { finalize, switchMap, tap } from 'rxjs';
-import { StorageService } from '../../../../core/storage/storage.service';
+import { EMPTY, catchError, finalize, map, of, switchMap, tap } from 'rxjs';
 import { MarkdownEditorComponent } from '../../components/markdown-editor/markdown-editor.component';
 import {
   NewsPreviewComponent,
@@ -40,7 +40,7 @@ const EMPTY_FORM: EditorFormValue = {
 @Component({
   selector: 'app-news-editor',
   standalone: true,
-  imports: [ReactiveFormsModule, MarkdownEditorComponent, NewsPreviewComponent],
+  imports: [EventCoverDirective, ReactiveFormsModule, MarkdownEditorComponent, NewsPreviewComponent],
   templateUrl: './news-editor.component.html',
   styleUrl: './news-editor.component.css',
 })
@@ -51,11 +51,10 @@ export class NewsEditorComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly location = inject(Location);
   private readonly newsService = inject(NewsService);
-  private readonly storageService = inject(StorageService);
   readonly form = this.fb.nonNullable.group({
     title: ['', [Validators.required, Validators.minLength(5)]],
     summary: ['', [Validators.required, Validators.minLength(10)]],
-    cover_image_url: ['', [Validators.required, Validators.pattern(/^https?:\/\/.+/)]],
+    cover_image_url: [''],
     featured: [false],
     content: ['', [Validators.required, Validators.minLength(20)]],
   });
@@ -77,8 +76,9 @@ export class NewsEditorComponent implements OnInit {
   readonly formIsValid = signal(false);
   readonly editors = signal<NewsEditorUser[]>([]);
   readonly editorsLoading = signal(false);
+  private pendingCover: File | null | undefined;
+  private localUrl = '';
   readonly uploadingCover = signal(false);
-  readonly canUploadCover = computed(() => this.authService.isAuthenticatedState() && this.authService.hasAnyRole(NEWS_MODERATION_ROLES));
   readonly failedCoverUrl = signal<string | null>(null);
   readonly coverPreviewUrl = computed(() => this.formValue().cover_image_url.trim());
   readonly editorForm = this.fb.nonNullable.group({
@@ -160,7 +160,8 @@ export class NewsEditorComponent implements OnInit {
 
     this.errorMessage.set(null);
     this.successMessage.set(null);
-    const payload: NewsUpdatePayload = this.form.getRawValue();
+    const { title, summary, featured, content } = this.form.getRawValue();
+    const payload = { title, summary, featured, content };
     const currentNews = this.news();
 
     if (currentNews) {
@@ -241,45 +242,50 @@ export class NewsEditorComponent implements OnInit {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file || this.uploadingCover() || this.isBusy()) return;
-    if (!this.canUploadCover()) {
-      this.errorMessage.set('O envio de arquivos está disponível na API apenas para administradores e moderadores. Você pode informar uma URL pública para a capa.');
-      input.value = '';
+    input.value = '';
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || !file.size) {
+      this.errorMessage.set('Selecione uma imagem PNG, JPEG ou WebP.');
       return;
     }
-    if (!file.type.startsWith('image/')) {
-      this.errorMessage.set('Selecione um arquivo de imagem válido.');
-      input.value = '';
-      return;
-    }
+    this.releasePreview();
+    this.localUrl = URL.createObjectURL(file);
+    this.pendingCover = file;
+    this.failedCoverUrl.set(null);
+    this.form.controls.cover_image_url.setValue(this.localUrl);
+  }
 
-    this.uploadingCover.set(true);
-    this.errorMessage.set(null);
-    this.successMessage.set(null);
-    this.storageService.upload(file).pipe(
-      finalize(() => {
-        this.uploadingCover.set(false);
-        input.value = '';
-      }),
-    ).subscribe({
-      next: (response) => {
-        const url = response.url?.trim();
-        if (!url || !/^https?:\/\/.+/i.test(url)) {
-          this.errorMessage.set('O arquivo foi enviado, mas a API não retornou uma URL válida para a imagem. A capa anterior foi mantida.');
-          return;
-        }
-        this.failedCoverUrl.set(null);
-        this.form.controls.cover_image_url.setValue(url);
-        this.form.controls.cover_image_url.markAsTouched();
-        this.successMessage.set('Imagem enviada. Salve a notícia para aplicar a nova capa.');
-      },
-      error: (error: unknown) => {
-        this.errorMessage.set(error instanceof HttpErrorResponse && error.status === 413
-          ? 'A imagem excede o tamanho permitido pelo servidor. Escolha um arquivo menor.'
-          : error instanceof HttpErrorResponse && error.status === 403
-            ? 'A API recusou o envio da imagem. O upload exige permissão de administrador ou moderador.'
-            : this.getErrorMessage(error, 'Não foi possível enviar a imagem. A capa anterior foi mantida. Tente novamente.'));
-      },
-    });
+  removeCover(): void {
+    this.releasePreview();
+    this.pendingCover = this.news()?.cover_image_url ? null : undefined;
+    this.form.controls.cover_image_url.setValue('');
+  }
+
+  ngOnDestroy(): void { this.releasePreview(); }
+
+  private releasePreview(): void {
+    if (this.localUrl) URL.revokeObjectURL(this.localUrl);
+    this.localUrl = '';
+  }
+
+  private saveChanges(id: number, payload: NewsUpdatePayload) {
+    return this.newsService.update(id, payload).pipe(switchMap(saved => {
+      const file = this.pendingCover;
+      if (file === undefined) return of(saved);
+      this.uploadingCover.set(true);
+      const action = file ? this.newsService.uploadCover(id, file) : this.newsService.removeCover(id);
+      return action.pipe(
+        map(() => ({
+          ...saved,
+          cover_image_url: file ? this.newsService.resolveCover(`/api/news/${id}/images/cover?v=${Date.now()}`) : null,
+        })),
+        catchError((error: unknown) => {
+          this.errorMessage.set('Texto salvo. Não foi possível alterar a capa. ' +
+            this.getErrorMessage(error, 'Tente salvar novamente.'));
+          return EMPTY;
+        }),
+        finalize(() => this.uploadingCover.set(false)),
+      );
+    }));
   }
 
   addEditor(): void {
@@ -364,7 +370,7 @@ export class NewsEditorComponent implements OnInit {
         this.isAuthor.set(true);
         this.location.replaceState(`/noticias/${createdNews.id}/editar`);
       }),
-      switchMap((createdNews) => this.newsService.update(createdNews.id, payload)),
+      switchMap((createdNews) => this.saveChanges(createdNews.id, payload)),
       finalize(() => this.operation.set('idle')),
     ).subscribe({
       next: (savedNews) => this.handleSaveSuccess(savedNews, 'Rascunho criado e salvo com sucesso.'),
@@ -380,7 +386,7 @@ export class NewsEditorComponent implements OnInit {
 
   private updateNews(id: number, payload: NewsUpdatePayload): void {
     this.operation.set('saving');
-    this.newsService.update(id, payload).pipe(
+    this.saveChanges(id, payload).pipe(
       finalize(() => this.operation.set('idle')),
     ).subscribe({
       next: (savedNews) => this.handleSaveSuccess(savedNews, 'Alterações salvas com sucesso.'),
@@ -391,6 +397,8 @@ export class NewsEditorComponent implements OnInit {
   }
 
   private handleSaveSuccess(news: NewsItemType, message: string): void {
+    this.pendingCover = undefined;
+    this.releasePreview();
     this.applyNews(news);
     this.successMessage.set(message);
   }

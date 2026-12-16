@@ -5,20 +5,25 @@
   @if (!editing()) {
     <div class="list-heading">
       <span>{{ guests().length }} convidado(s) carregado(s)</span>
-      <button class="primary" type="button" [disabled]="busy() || disabled" (click)="newGuest()">+ Novo convidado</button>
+      <button class="primary" type="button" [disabled]="busy() || disabled" (click)="newGuest()">Novo convidado</button>
+    </div>
+    <div class="actions">
+      <label>Buscar convidado<input #query type="search" maxlength="100" placeholder="Nome" [value]="searchTerm()" (keydown.enter)="search(query.value)" /></label>
+      <button type="button" [disabled]="loading()" (click)="search(query.value)">Buscar</button>
+      @if (searchTerm()) { <button type="button" [disabled]="loading()" (click)="query.value = ''; search('')">Limpar</button> }
     </div>
     @if (listError()) { <p class="error" role="alert">{{ listError() }}</p><button type="button" [disabled]="loading()" (click)="load()">Tentar carregar novamente</button> }
     @if (loading()) { <p role="status"><span class="mini-spinner"></span> Carregando convidados…</p> }
     <div class="guest-list">
       @for (guest of guests(); track guest.id) {
         <article class="guest-card">
-          @if (guest.image_url) { <img [eventCover]="guest.image_url" [alt]="'Foto de ' + guest.name" /> }
+          @if (photos().get(guest.id) || guest.image_url; as photo) { <img [eventCover]="photo" [alt]="'Foto de ' + guest.name" /> }
           @else { <span class="avatar" aria-hidden="true">{{ guest.name?.charAt(0) || '?' }}</span> }
           <div><strong>{{ guest.name || 'Convidado' }}</strong><small>{{ guest.status === 'CONFIRMED' ? 'Confirmado' : 'Presença cancelada' }} · {{ guest.visibility === 'PUBLIC' ? 'Público' : 'Privado' }}</small></div>
           <button type="button" [disabled]="busy() || disabled" (click)="choose(guest.id)" [attr.aria-label]="'Editar convidado ' + guest.name">Editar</button>
         </article>
       } @empty {
-        @if (!loading() && !listError()) { <p class="empty">Nenhum convidado cadastrado. Use “Novo convidado” para adicionar nome, apresentação e foto.</p> }
+        @if (!loading() && !listError()) { <p class="empty">{{ searchTerm() ? 'Nenhum convidado encontrado.' : 'Nenhum convidado cadastrado.' }}</p> }
       }
     </div>
     @if (cursor()) { <button type="button" [disabled]="loading()" (click)="load(true)">Ver mais convidados</button> }
@@ -27,6 +32,11 @@
     <fieldset [disabled]="busy() || disabled || !!pendingPhoto()">
       <label>Nome *<input type="text" maxlength="255" [formControl]="form.controls.name" placeholder="Nome do convidado" /></label>
       @if (form.controls.name.touched && form.controls.name.invalid) { <small class="error">Informe o nome do convidado.</small> }
+      @if (!selected() && !pendingPhoto()) {
+        <label>E-mail da conta (opcional)<input type="email" maxlength="255" [formControl]="email" />
+          <small>Informe o e-mail de uma conta existente para vinculá-la ao perfil.</small>
+        </label>
+      }
       <label>Apresentação (opcional)<textarea rows="3" maxlength="5000" [formControl]="form.controls.description" placeholder="Uma breve apresentação de quem vai participar."></textarea></label>
       <div class="photo">
         @if (preview()) { <img [src]="preview()" alt="Prévia da foto selecionada" /> }
@@ -52,7 +62,7 @@
     @if (pendingPhoto()) {
       <div class="photo-confirmation" role="region" aria-label="Concluir envio da foto">
         <strong>Concluir envio da foto</strong>
-        <p>O perfil foi salvo, mas a API não informou seu identificador. Confirme o perfil abaixo para enviar a foto selecionada.</p>
+        <p>Confirme o perfil cadastrado para enviar a foto selecionada.</p>
         @if (loading()) { <p role="status">Localizando o perfil cadastrado…</p> }
         @for (guest of photoCandidates(); track guest.id) {
           <article class="confirmation-card"><strong>{{ guest.name }}</strong><p>{{ guest.description }}</p><small>Perfil #{{ guest.id }}</small>
@@ -81,23 +91,19 @@
           }
         </fieldset>
       </details>
+      @if (activities.length) {
+        <details class="guest-settings">
+          <summary>Vincular conta a uma atividade</summary>
+          <fieldset [disabled]="busy() || disabled">
+            <label>Atividade<select [formControl]="accountActivity"><option [ngValue]="0">Selecione</option>
+              @for (activity of activities; track activity.id) { <option [ngValue]="activity.id">{{ activity.title }}</option> }
+            </select></label>
+            <label>E-mail da conta<input type="email" maxlength="255" [formControl]="email" /></label>
+            <button type="button" [disabled]="!accountActivity.value || !email.value.trim() || email.invalid" (click)="linkAccount()">Vincular conta</button>
+          </fieldset>
+        </details>
+      }
+      <button type="button" class="error" [disabled]="busy() || disabled" (click)="removeGuest()">Excluir convidado</button>
     }
   }
-  <fieldset class="invitation-area" [disabled]="busy() || disabled">
-    <details (toggle)="$any($event.target).open && loadInvitations()">
-      <summary>Convidar por email (opcional)</summary>
-      <p>Este convite é para o evento. O aceite cria um perfil separado e não vincula automaticamente um perfil já cadastrado ou uma atividade.</p>
-      <label>Email<input type="email" [formControl]="email" /></label>
-      @if (email.touched && email.invalid) { <p class="error">Informe um email válido.</p> }
-      <button type="button" (click)="invite()">Enviar convite</button>
-      @for (invitation of invitations(); track invitation.id) {
-        <div class="invitation">
-          @if (auth.hasAnyRole(['ADM', 'MODERATOR'])) { <strong>{{ invitation.email }}</strong> }
-          <span>{{ invitationStatus[invitation.status] || invitation.status }} · Expira {{ invitation.expires_at | date:'dd/MM HH:mm' }}</span>
-          @if (invitation.status === 'PENDING') { <button type="button" (click)="cancel(invitation)">Cancelar convite</button> }
-        </div>
-      }
-      @if (invitationCursor()) { <button type="button" (click)="loadInvitations(true)">Mais convites</button> }
-    </details>
-  </fieldset>
 </section>

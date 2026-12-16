@@ -48,11 +48,11 @@ describe('Manual certificate management', () => {
     expect(component.success()).toBe(''); pending.next(new Blob()); pending.complete();
     expect(component.busy()).toBe(false); expect(component.success()).toContain('download');
   });
-  it('uses the activity guest link instead of the event guest profile ID', () => {
+  it('uses the event guest profile ID for manual and automatic issuance', () => {
     const component = create().componentInstance;
     component.kind = 'guest'; component.activity = '5'; component.loadGuests(); component.recipient = '8'; component.level = 'activity';
     component.issue(); expect(api.manualInstructor).toHaveBeenCalledWith(9, { activity_id: 5, event_guest_id: 99 });
-    component.issue(true); expect(api.guestCertificate).toHaveBeenCalledWith(9, 5, 8, true);
+    component.issue(true); expect(api.guestCertificate).toHaveBeenCalledWith(9, 5, 99, true);
     component.level = 'event'; component.issue(); expect(api.manualInstructor).toHaveBeenCalledTimes(1);
   });
   it('limits team recipients to the owner and active editors and requires workload', () => {

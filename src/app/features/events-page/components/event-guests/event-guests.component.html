@@ -5,42 +5,18 @@
   @if (message()) { <p role="status">{{ message() }}</p> }
   @if (manage && activityId) {
     <form class="guest-search" (submit)="$event.preventDefault(); searchGuests(guestSearchInput.value)">
-      <label>Buscar convidado ou apresentador<input #guestSearchInput type="search" maxlength="100" placeholder="Nome ou e-mail" [value]="guestSearch()"></label>
+      <label>Buscar convidado ou apresentador<input #guestSearchInput type="search" maxlength="100" placeholder="Nome do convidado" [value]="guestSearch()"></label>
       <button type="submit" [disabled]="loading()">Buscar</button>
       @if (guestSearch()) { <button type="button" [disabled]="loading()" (click)="guestSearchInput.value = ''; searchGuests('')">Limpar busca</button> }
     </form>
   }
-  @if (busy() || loading() || invitationsLoading()) { <p role="status"><span class="mini-spinner"></span> Carregando…</p> }
-  @if (manage && !activityId && canViewEmail()) {
-    <p>Convidados não recebem permissão de edição. Para colaboradores, use a equipe organizadora.</p>
-    <p>O convidado recebe um email e responde usando a conta correspondente.</p>
-    <form [formGroup]="form" (ngSubmit)="invite()">
-      <label>E-mail do convidado<input type="email" formControlName="email" required autocomplete="email"></label>
-      <button type="submit" [disabled]="busy()">Registrar convite</button>
-    </form>
-    @if (form.controls.email.touched && form.controls.email.invalid) { <p role="alert">Informe um e-mail válido.</p> }
-    <form (submit)="$event.preventDefault(); loadInvitations()">
-      <label>Buscar convite por e-mail<input type="email" [formControl]="filter" placeholder="Todos os convites"></label>
-      <button type="submit" [disabled]="invitationsLoading() || filter.invalid">Buscar</button>
-    </form>
-    @for (invitation of invitations(); track invitation.id) {
-      <article>
-        <div><strong>{{ invitation.email }}</strong><small>{{ statusLabels[invitation.status] || invitation.status }} · Expira {{ invitation.expires_at | date:'dd/MM/yyyy HH:mm' }}</small></div>
-        @if (invitation.status === 'PENDING') {
-          <a routerLink="/accept-guest-invite" [queryParams]="{code: invitation.code}">Link do convite</a>
-          <button type="button" [disabled]="busy()" (click)="cancel(invitation)">Cancelar convite</button>
-        }
-      </article>
-    } @empty { @if (!invitationsLoading()) { <p>Nenhum convite encontrado.</p> } }
-    @if (invitationCursor()) { <button type="button" [disabled]="invitationsLoading()" (click)="loadInvitations(true)">Mais convites</button> }
-  }
+  @if (busy() || loading()) { <p role="status"><span class="mini-spinner"></span> Carregando…</p> }
   @for (guest of filteredGuests(); track guest.id) {
     <article>
       @if (guest.image_url) { <img class="guest-photo" [eventCover]="guest.image_url" [alt]="guest.name || 'Convidado externo'" /> }
       <div><strong>{{ guest.name || (guest.user_id === auth.getCurrentUser()?.id ? 'Você' : 'Convidado externo') }}</strong>
         @if (canViewEmail() && guest.email) { <small>{{ guest.email }}</small> }
-        @if (manage && !guest.name) { <small>A API ainda não disponibiliza nome e foto deste convidado.</small> }
-        <small>{{ guest.status === 'CONFIRMED' ? 'Confirmado' : 'Cancelado' }} · {{ guest.visibility === 'PUBLIC' ? 'Visível ao público' : 'Privado' }}</small>
+        @if (manage) { <small>{{ guest.status === 'CONFIRMED' ? 'Confirmado' : 'Cancelado' }} · {{ guest.visibility === 'PUBLIC' ? 'Visível ao público' : 'Privado' }}</small> }
       </div>
       @if (canUpdate(guest)) {
         <button type="button" [disabled]="busy()" (click)="update(guest, 'status')">{{ guest.status === 'CONFIRMED' ? 'Cancelar presença' : 'Confirmar presença' }}</button>

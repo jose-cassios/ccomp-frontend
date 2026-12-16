@@ -16,7 +16,6 @@
             <strong>{{ event.title }}</strong>
             <small>{{ formatLabel(event.format) }}</small>
           </span>
-          <span class="agenda-event-arrow" aria-hidden="true">›</span>
         </button>
       } @empty {
         <p role="status">{{ loading() ? 'Carregando eventos...' : error() ? 'Eventos indisponíveis no momento.' : emptyMessage() }}</p>
@@ -89,14 +88,13 @@
             @if (manageMode() && event.status; as status) {
               <span class="status-tag" [class.status-tag--draft]="status === 'DRAFT'" [class.status-tag--published]="status === 'PUBLISHED'" [class.status-tag--unlisted]="status === 'UNLISTED'" [class.status-tag--canceled]="status === 'CANCELED'">{{ publicationStatusLabel(status) }}</span>
             }
-            <span>{{ categoryLabel(event.category) }}</span>
-            <span>{{ formatLabel(event.format) }}</span>
+            @if (!compactMode()) { <span>{{ categoryLabel(event.category) }} · {{ formatLabel(event.format) }}</span> }
           </div>
           <h3>{{ event.title }}</h3>
           @if (compactMode()) {
             <p class="event-card__meta">{{ event.start_date | date: 'dd/MM/yyyy, HH:mm' }}</p>
           } @else {
-            <p>{{ event.description || 'Acesse os detalhes para conferir a programação.' }}</p>
+            @if (event.description) { <p>{{ event.description }}</p> }
             <dl>
               <div>
                 <dt>Início</dt>
@@ -115,7 +113,7 @@
   </div>
 
   @if (!eventos().length) {
-    <p class="no-results">Nenhum evento encontrado com estes filtros.</p>
+    <p class="no-results">{{ showFilters() ? 'Nenhum evento encontrado com estes filtros.' : 'Nenhum evento nesta lista.' }}</p>
   }
 
   @if (hasMore()) {

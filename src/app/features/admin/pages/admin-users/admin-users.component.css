@@ -10,7 +10,7 @@ p { color: #60707c; }
 .refresh-button, .load-more-button, .exact-search-button { border: 1px solid #b8c5cb; background: #fff; color: #3d4c44; }
 .block-button { background: #fff0f0; color: #aa2e2e; }
 button:disabled { cursor: not-allowed; opacity: .6; }
-.admin-tabs { display: flex; gap: .25rem; border-bottom: 1px solid #dce4e8; margin-top: 1.5rem; }
+.admin-tabs { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid #dce4e8; margin-top: 1.5rem; }
 .admin-tab { background: transparent; border-radius: .45rem .45rem 0 0; color: #62727d; }
 .admin-tab--active { background: #e9f6ed; color: #176c39; }
 .notice { border-radius: .5rem; margin: 1.25rem 0; padding: .85rem 1rem; }

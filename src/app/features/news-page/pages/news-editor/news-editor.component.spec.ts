@@ -4,7 +4,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
-import { StorageService } from '../../../../core/storage/storage.service';
 import { NewsItemType } from '../../interface/news.interface';
 import { NewsService } from '../../services/news.service';
 import { NewsEditorComponent } from './news-editor.component';
@@ -35,6 +34,9 @@ describe('NewsEditorComponent', () => {
   };
 
   const newsService = {
+    uploadCover: vi.fn(() => of(void 0)),
+    removeCover: vi.fn(() => of(void 0)),
+    resolveCover: (url: string) => 'https://example.com' + url,
     getMine: vi.fn(() => of({ author: [], editor: [] })),
     create: vi.fn(() => of(createdNews)),
     update: vi.fn(() => of(savedNews)),
@@ -58,7 +60,6 @@ describe('NewsEditorComponent', () => {
           useValue: route,
         },
         { provide: NewsService, useValue: newsService },
-        { provide: StorageService, useValue: { upload: vi.fn() } },
       ],
     }).compileComponents();
 
@@ -82,7 +83,6 @@ describe('NewsEditorComponent', () => {
     expect(newsService.update).toHaveBeenCalledWith(createdNews.id, {
       title: savedNews.title,
       summary: savedNews.summary,
-      cover_image_url: savedNews.cover_image_url,
       featured: savedNews.featured,
       content: savedNews.content,
     });
@@ -172,43 +172,50 @@ describe('NewsEditorComponent', () => {
     expect(fixture.nativeElement.querySelector('.feedback-viewport')).toBeNull();
   });
 
-  it('uploads a cover and persists its URL when saving the news', () => {
-    role.set('ADM');
+  afterEach(() => vi.restoreAllMocks());
+
+  it('previews the cover locally and uploads it when saving', () => {
     (component as any).applyNews(savedNews);
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     const file = new File(['image'], 'capa.png', { type: 'image/png' });
-    const input = { files: [file], value: 'capa.png' };
-    const upload = new Subject<{ url: string; file_name: string }>();
-    vi.mocked(TestBed.inject(StorageService).upload).mockReturnValue(upload);
-    component.uploadCover({ target: input } as unknown as Event);
-    expect(component.uploadingCover()).toBe(true);
+    const upload = new Subject<undefined>();
+    newsService.uploadCover.mockReturnValueOnce(upload);
+    component.uploadCover({ target: {files: [file]} } as unknown as Event);
+    expect(component.coverPreviewUrl()).toBe('blob:preview');
+    expect(newsService.uploadCover).not.toHaveBeenCalled();
     component.save();
-    expect(newsService.update).not.toHaveBeenCalled();
-    upload.next({ url: 'https://files.example/capa.png', file_name: 'capa.png' });
+    expect(newsService.uploadCover).toHaveBeenCalledWith(42, file);
+    expect(component.uploadingCover()).toBe(true);
+    upload.next(undefined);
     upload.complete();
     expect(component.uploadingCover()).toBe(false);
-    expect(input.value).toBe('');
-    expect(component.hasUnsavedChanges()).toBe(true);
-    expect(component.coverPreviewUrl()).toBe('https://files.example/capa.png');
+    expect(component.hasUnsavedChanges()).toBe(false);
+    expect(component.coverPreviewUrl()).toContain('/api/news/42/images/cover');
+    expect(revoke).toHaveBeenCalledWith('blob:preview');
+  });
+
+  it('keeps the selected cover for retry if only the text was saved', () => {
+    (component as any).applyNews(savedNews);
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    newsService.uploadCover.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 413 })));
+    component.uploadCover({ target: { files: [new File(['image'], 'capa.png', { type: 'image/png' })] } } as unknown as Event);
     component.save();
-    expect(newsService.update).toHaveBeenCalledWith(42, expect.objectContaining({ cover_image_url: 'https://files.example/capa.png' }));
-  });
-
-  it('keeps the previous cover and clears loading after a failed upload', () => {
-    role.set('ADM');
-    (component as any).applyNews(savedNews);
-    vi.mocked(TestBed.inject(StorageService).upload).mockReturnValue(throwError(() => new HttpErrorResponse({ status: 413 })));
-    component.uploadCover({ target: { files: [new File(['image'], 'capa.png', { type: 'image/png' })], value: '' } } as unknown as Event);
     expect(component.uploadingCover()).toBe(false);
-    expect(component.form.controls.cover_image_url.value).toBe(savedNews.cover_image_url);
-    expect(component.errorMessage()).toContain('tamanho permitido');
+    expect(component.coverPreviewUrl()).toBe('blob:preview');
+    expect(component.errorMessage()).toContain('Texto salvo');
+    component.save();
+    expect(newsService.create).not.toHaveBeenCalled();
+    expect(newsService.uploadCover).toHaveBeenCalledTimes(2);
   });
 
-  it('does not replace the previous cover with a malformed upload response', () => {
-    role.set('ADM');
+  it('removes a saved cover only when saving changes', () => {
     (component as any).applyNews(savedNews);
-    vi.mocked(TestBed.inject(StorageService).upload).mockReturnValue(of({ url: '', file_name: 'capa.png' }));
-    component.uploadCover({ target: { files: [new File(['image'], 'capa.png', { type: 'image/png' })], value: '' } } as unknown as Event);
-    expect(component.form.controls.cover_image_url.value).toBe(savedNews.cover_image_url);
-    expect(component.errorMessage()).toContain('API não retornou uma URL válida');
+    component.removeCover();
+    expect(newsService.removeCover).not.toHaveBeenCalled();
+    component.save();
+    expect(newsService.removeCover).toHaveBeenCalledWith(42);
+    expect(component.news()?.cover_image_url).toBeNull();
   });
 });

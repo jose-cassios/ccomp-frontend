@@ -11,10 +11,8 @@
     <div class="header-actions">
       <form class="search-box" role="search" (submit)="$event.preventDefault(); onSearch(searchInput.value)">
         <label class="sr-only" for="global-search">Busca global</label>
-        <input id="global-search" type="search" placeholder="Buscar" #searchInput>
+        <input id="global-search" type="search" placeholder="Buscar no site" #searchInput>
       </form>
-
-
     </div>
   </div>
 
@@ -27,7 +25,7 @@
       </button>
       <ul id="primary-links" class="nav-list" [class.nav-list--open]="menuOpen()" (click)="menuOpen.set(false)">
         <li class="nav-item">
-          <a class="nav-link" routerLink="/" routerLinkActive="active-link" [routerLinkActiveOptions]="{ exact: true }">Home</a>
+          <a class="nav-link" routerLink="/" routerLinkActive="active-link" [routerLinkActiveOptions]="{ exact: true }">Início</a>
         </li>
         <li class="nav-item">
           <a class="nav-link" routerLink="/eventos" routerLinkActive="active-link">Eventos</a>
@@ -42,6 +40,11 @@
           <a class="nav-link" routerLink="/sobre/apresentacao" routerLinkActive="active-link">Sobre o curso</a>
         </li>
 
+        @if (isAuthenticated()) {
+          <li class="nav-item">
+            <a class="nav-link" routerLink="/avisos" routerLinkActive="active-link">Avisos@if (notices.unread()) { ({{ notices.unread() }}) }</a>
+          </li>
+        }
         @if (canAccessAdministration()) {
           <li class="nav-item">
             <a class="nav-link" routerLink="/admin/usuarios" routerLinkActive="active-link">Administração</a>

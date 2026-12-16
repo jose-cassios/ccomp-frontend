@@ -30,6 +30,7 @@ describe('NewsService', () => {
   });
 
   it('should search news with the filter in the request body and cursor pagination in params', () => {
+    api.post.mockReturnValueOnce(of({ content: [], next_cursor: null }));
     service.getAll({ featured: true }, 'cursor-2', 20).subscribe();
 
     expect(api.post).toHaveBeenCalledWith(
@@ -42,11 +43,19 @@ describe('NewsService', () => {
     expect(params?.get('pageSize')).toBe('20');
   });
 
+  it('sends cover files to the news endpoint and removes them independently', () => {
+    const file = new File(['png'], 'cover.png', { type: 'image/png' });
+    service.uploadCover(9, file).subscribe();
+    expect(api.post).toHaveBeenCalledWith('/news/9/images/cover', expect.any(FormData));
+    expect((api.post.mock.calls[0][1] as FormData).get('file')).toBe(file);
+    service.removeCover(9).subscribe();
+    expect(api.delete).toHaveBeenCalledWith('/news/9/images/cover');
+  });
+
   it('should send the exact update DTO through PATCH and publish with POST', () => {
     const payload: NewsUpdatePayload = {
       title: 'Título válido',
       summary: 'Resumo válido',
-      cover_image_url: 'https://example.com/capa.jpg',
       featured: true,
       content: 'Conteúdo válido da notícia.',
     };

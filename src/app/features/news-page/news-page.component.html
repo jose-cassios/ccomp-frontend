@@ -15,7 +15,6 @@
       <form class="search-form" role="search" (submit)="$event.preventDefault()">
         <label for="news-search">Buscar notícias</label>
         <div class="search-control">
-          <span class="search-icon" aria-hidden="true">⌕</span>
           <input
             id="news-search"
             type="search"
@@ -35,13 +34,9 @@
         @if (errorMessage()) {
           <div class="page-message page-message--error" role="alert">{{ errorMessage() }}</div>
         } @else if (filteredNews().length) {
-          <div class="results-heading">
-            @if (hasSearchQuery()) {
-              <p>{{ filteredNews().length }} notícia(s) encontrada(s).</p>
-            } @else {
-              <p>Últimas notícias publicadas</p>
-            }
-          </div>
+          @if (hasSearchQuery()) {
+            <div class="results-heading" role="status"><p>{{ filteredNews().length }} {{ filteredNews().length === 1 ? 'notícia encontrada' : 'notícias encontradas' }}</p></div>
+          }
           <div class="news-list">
             @for (noticia of filteredNews(); track noticia.id) {
               <app-news-card [news]="noticia" [canEdit]="canEditNews(noticia)"></app-news-card>

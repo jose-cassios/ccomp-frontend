@@ -13,7 +13,7 @@
         </div>
         <div class="actions">
           @if (row.type === 'LINK') {
-            @if (safeUrl(row.url); as url) { <a [href]="url" target="_blank" rel="noopener noreferrer" [attr.aria-label]="'Abrir ' + row.title + ' em nova aba'">Abrir link ↗</a> }
+            @if (safeUrl(row.url); as url) { <a [href]="url" target="_blank" rel="noopener noreferrer" [attr.aria-label]="'Abrir ' + row.title + ' em nova aba'">Abrir link</a> }
           } @else { <button type="button" [disabled]="busy()" (click)="download(row)">Baixar arquivo</button> }
           @if (manage) { <button type="button" class="remove" [disabled]="busy()" (click)="remove(row)" [attr.aria-label]="'Remover ' + row.title">Remover</button> }
         </div>

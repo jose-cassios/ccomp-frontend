@@ -63,7 +63,7 @@ export class BannerComponent implements AfterViewInit, OnDestroy {
   }
 
   ngAfterViewInit(): void {
-    if (!isPlatformBrowser(this.platformId)) return;
+    if (!isPlatformBrowser(this.platformId) || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
 
     this.carouselTimer = setInterval(() => {
       if (this.carouselItems().length > 1 && !this.hovered() && !this.focused()) this.next();
@@ -93,9 +93,9 @@ const DEFAULT_HIGHLIGHT: GlobalHighlight = {
   id: 'DEFAULT:0',
   source_type: 'EVENT',
   source_id: 0,
-  title: 'Semana de Tecnologia',
-  summary: 'Acompanhe eventos, notícias e iniciativas da comunidade de Computação.',
+  title: 'Agenda da Computação',
+  summary: 'Consulte a programação e as inscrições disponíveis.',
   image_url: null,
-  label: 'Últimas notícias',
+  label: 'Eventos',
   link: '/eventos',
 };

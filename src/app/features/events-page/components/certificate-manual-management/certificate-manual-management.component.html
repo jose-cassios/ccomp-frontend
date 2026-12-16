@@ -10,10 +10,17 @@
     </label>
     @if (!loaded()) { <button type="button" (click)="load()">Carregar destinatários</button> }
     @if (kind === 'instructor') {
+      @if (loaded()) {
+        <div class="actions">
+          <label>Buscar ministrante<input type="search" #term placeholder="Nome" (keydown.enter)="$event.preventDefault(); searchInstructors(term.value)" /></label>
+          <button type="button" (click)="searchInstructors(term.value)">Buscar</button>
+          <button type="button" (click)="term.value = ''; searchInstructors('')">Limpar</button>
+        </div>
+      }
       <label>Ministrante confirmado<select [(ngModel)]="recipient" (ngModelChange)="clearImages()"><option value="">Selecione uma pessoa</option>
         @for (person of instructors(); track person.id) { <option [value]="person.id">{{ person.name }} · {{ activityName(person.activity_id) }}</option> }
       </select></label>
-      @if (loaded() && !instructors().length) { <p>Nenhum ministrante confirmado. Cadastre e vincule a pessoa a uma atividade na programação.</p> }
+      @if (loaded() && !instructors().length) { <p>Nenhum ministrante confirmado encontrado.</p> }
     }
     @if (kind === 'guest') {
       <label>Atividade<select [(ngModel)]="activity" (ngModelChange)="loadGuests()"><option value="">Selecione a atividade</option>
@@ -26,11 +33,11 @@
     }
     @if (kind === 'instructor' || kind === 'guest') {
       <label>Abrangência<select [(ngModel)]="level" (ngModelChange)="clearImages()"><option value="event">Certificado geral do evento</option><option value="activity">Somente a atividade</option></select></label>
-      <p>Com validação: exige conta vinculada e os requisitos de emissão da API. Manual: permite destinatário sem conta, mas não gera código de validação.</p>
-      @if (kind === 'instructor' && level === 'event') { <p>Na emissão manual geral, a API ainda não preenche as datas automáticas do evento. Se o modelo as utiliza, preencha essas datas em um certificado avulso.</p> }
-      @if (kind === 'guest') { <p>Para convidados, a emissão manual usa o modelo e a carga horária da atividade selecionada.</p> }
+      <p>A emissão com validação exige uma conta vinculada. A emissão manual aceita pessoas sem conta e gera um certificado sem código de validação.</p>
+      @if (kind === 'instructor' && level === 'event') { <p>Para incluir as datas do evento na emissão manual, use um certificado avulso e preencha os campos de data.</p> }
+      @if (kind === 'guest') { <p>Para emitir manualmente para um convidado, escolha “Somente a atividade”.</p> }
       <div class="actions"><button type="button" [disabled]="!finalized || !recipient || !loaded()" (click)="issue(true)">Emitir com validação</button>
-        <button type="button" [disabled]="!recipient || !loaded() || (kind === 'guest' && level !== 'activity')" (click)="issue()">Emitir manualmente</button></div>
+        <button type="button" [disabled]="!finalized || !recipient || !loaded() || (kind === 'guest' && level !== 'activity')" (click)="issue()">Emitir manualmente</button></div>
     }
     @if (kind === 'team') {
       <label>Integrante da equipe<select [(ngModel)]="recipient" (ngModelChange)="clearImages()"><option value="">Selecione uma pessoa</option>
@@ -38,7 +45,7 @@
         @for (person of editors(); track person.id) { <option [value]="person.user_id">{{ person.name }} · {{ person.email_address }}</option> }
       </select></label>
       <p>Usa o modelo da equipe, sua carga horária configurada e o código de validação do destinatário.</p>
-      <button type="button" [disabled]="!recipient || !loaded()" (click)="issue()">Emitir certificado da equipe</button>
+      <button type="button" [disabled]="!finalized || !recipient || !loaded()" (click)="issue()">Emitir certificado da equipe</button>
     }
     @if (kind === 'custom') {
       @if (!allowCustom) { <p>Selecione um modelo de evento no estúdio para preparar um certificado avulso. Esta emissão usa o fundo geral do evento.</p> }

@@ -1,4 +1,5 @@
-import { DatePipe } from '@angular/common';
+import { ApiService } from '../../../../core/api/api.service';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -23,6 +24,15 @@ import { AdminUsersService } from '../../services/admin-users.service';
 import { AdminInfraLogsComponent } from '../../components/admin-infra-logs/admin-infra-logs.component';
 import { ADMINISTRATION_ROLES } from '../../../auth/config/auth.config';
 
+interface ServerStatus {
+  server_local_time: string;
+  time_zone: string;
+  memory_used_bytes: number;
+  memory_max_bytes: number;
+  memory_used_percent: number;
+  cpu_usage_percent: number | null;
+}
+
 interface RoleOperation {
   userName: string;
   role: ApiUserRole;
@@ -30,14 +40,14 @@ interface RoleOperation {
 }
 
 @Component({
-  selector: 'app-admin-users', standalone: true, imports: [FormsModule, DatePipe, RouterLink, AdminInfraLogsComponent],
+  selector: 'app-admin-users', standalone: true, imports: [FormsModule, DecimalPipe, DatePipe, RouterLink, AdminInfraLogsComponent],
   templateUrl: './admin-users.component.html', styleUrl: './admin-users.component.css',
 })
 export class AdminUsersComponent implements OnInit {
   private readonly usersService = inject(AdminUsersService);
   private readonly auditService = inject(AdminAuditService);
   private readonly authService = inject(AuthService);
-  readonly activeSection = signal<'users' | 'audit' | 'logs'>('users');
+  readonly activeSection = signal<'users' | 'audit' | 'logs' | 'server'>('users');
   readonly logsPanel = viewChild(AdminInfraLogsComponent);
   readonly canViewLogs = computed(() => this.authService.hasAnyRole(ADMINISTRATION_ROLES));
   readonly users = signal<AdminUser[]>([]);
@@ -64,28 +74,38 @@ export class AdminUsersComponent implements OnInit {
   readonly auditStartDate = signal('');
   readonly auditEndDate = signal('');
   readonly auditActionOptions = AUDIT_ACTION_OPTIONS;
-  readonly filteredUsers = computed(() => {
-    const term = this.search().trim().toLocaleLowerCase();
-    if (!term) return this.users();
-    return this.users().filter((user) => [user.name, user.email_address, user.id]
-      .some((value) => value.toLocaleLowerCase().includes(term)));
-  });
+  private readonly api = inject(ApiService);
+  readonly server = signal<ServerStatus | null>(null);
+  readonly serverLoading = signal(false);
+  private appliedFilter: AdminUserSearchFilter = {};
   readonly isBusy = computed(() => this.pendingUserId() !== null);
   readonly canManageRoles = computed(() => this.authService.hasAnyRole(['ADM']));
 
   ngOnInit(): void { this.reload(); }
 
-  selectSection(section: 'users' | 'audit' | 'logs'): void {
+  selectSection(section: 'users' | 'audit' | 'logs' | 'server'): void {
     if (section === 'logs' && !this.canViewLogs()) return;
     this.activeSection.set(section);
     this.errorMessage.set(null);
     this.successMessage.set(null);
+    if (section === 'server') this.refreshActiveSection();
     if (section === 'audit' && !this.auditLogs().length) {
       this.reloadAudit();
     }
   }
 
   refreshActiveSection(): void {
+    if (this.activeSection() === 'server') {
+      if (this.serverLoading()) return;
+      this.serverLoading.set(true);
+      this.server.set(null);
+      this.errorMessage.set(null);
+      this.api.get<ServerStatus>('/server/status').pipe(finalize(() => this.serverLoading.set(false))).subscribe({
+        next: status => this.server.set(status),
+        error: () => { if (this.activeSection() === 'server') this.errorMessage.set('Não foi possível consultar o servidor.'); },
+      });
+      return;
+    }
     if (this.activeSection() === 'logs') {
       this.logsPanel()?.reload();
       return;
@@ -98,10 +118,23 @@ export class AdminUsersComponent implements OnInit {
   }
 
   reload(): void {
-    if (this.loading()) return;
+    if (this.loading() || this.loadingMore() || this.isBusy()) return;
+    this.nextCursor.set(null);
+    this.users.set([]);
+    const term = this.search().trim();
+    if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(term)) {
+      this.loading.set(true);
+      this.errorMessage.set(null);
+      this.usersService.getById(term).pipe(finalize(() => this.loading.set(false))).subscribe({
+        next: user => this.users.set([user]),
+        error: () => this.errorMessage.set('Não foi possível localizar a conta por ID.'),
+      });
+      return;
+    }
     this.loading.set(true);
     this.errorMessage.set(null);
     const filter = this.buildFilter();
+    this.appliedFilter = filter;
     forkJoin({ page: this.usersService.search(filter), currentUser: this.usersService.getMe() })
       .pipe(finalize(() => this.loading.set(false)))
       .subscribe({
@@ -120,7 +153,7 @@ export class AdminUsersComponent implements OnInit {
 
     this.loadingMore.set(true);
     this.errorMessage.set(null);
-    this.usersService.search(this.buildFilter(), cursor).pipe(
+    this.usersService.search(this.appliedFilter, cursor).pipe(
       finalize(() => this.loadingMore.set(false)),
     ).subscribe({
       next: (page) => {
@@ -141,33 +174,6 @@ export class AdminUsersComponent implements OnInit {
   filterByRole(role: ApiUserRole | ''): void {
     this.roleFilter.set(role);
     this.reload();
-  }
-
-  searchExact(): void {
-    const term = this.search().trim();
-    if (!term || this.loading() || this.isBusy()) return;
-
-    const request = term.includes('@')
-      ? this.usersService.getByEmail(term)
-      : /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(term)
-        ? this.usersService.getById(term)
-        : null;
-
-    if (!request) {
-      this.errorMessage.set('Para buscar em toda a base, informe um e-mail completo ou o ID do usuário.');
-      return;
-    }
-
-    this.loading.set(true);
-    this.errorMessage.set(null);
-    request.pipe(finalize(() => this.loading.set(false))).subscribe({
-      next: (user) => {
-        const usersById = new Map(this.users().map((item) => [item.id, item]));
-        usersById.set(user.id, user);
-        this.users.set(this.sortUsers([...usersById.values()]));
-      },
-      error: () => this.errorMessage.set('Nenhum usuário foi encontrado com esse e-mail ou ID.'),
-    });
   }
 
   selectRole(userId: string, role: ApiUserRole): void {
@@ -319,6 +325,7 @@ export class AdminUsersComponent implements OnInit {
 
   private buildFilter(): AdminUserSearchFilter {
     const filter: AdminUserSearchFilter = {};
+    if (this.search().trim()) filter.search_term = this.search().trim();
     if (this.statusFilter()) filter.status_account = this.statusFilter() as AdminUserStatus;
     if (this.roleFilter()) filter.role = this.roleFilter() as ApiUserRole;
     return filter;
@@ -359,6 +366,7 @@ export class AdminUsersComponent implements OnInit {
   }
 
   private sortUsers(users: AdminUser[]): AdminUser[] {
+    if (this.appliedFilter.search_term) return users;
     return [...users].sort((a, b) => a.name.localeCompare(b.name));
   }
 }
